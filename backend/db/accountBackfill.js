@@ -8,7 +8,7 @@
  */
 
 const { dbAll, dbGet, dbRun } = require('../db');
-const { todayStr } = require('../utils/dates');
+const { todayStr, dayOfMonth, isMonthEnd } = require('../utils/dates');
 
 const UNPAID = new Set(['pending', 'overdue']);
 
@@ -28,16 +28,20 @@ function accountRefFrom(accountInfo) {
  * The account a vendor + account info belongs to, from a list of accounts.
  * Exact match first; a blank account info falls back to the vendor's only
  * account, so a bill typed without the account number joins the existing
- * ledger instead of starting a duplicate.
+ * ledger instead of starting a duplicate. Likewise a numbered bill joins the
+ * vendor's only account when that account has no number yet, so the result
+ * doesn't depend on which of the two arrived first.
  */
 function matchAccount(accounts, vendor, accountInfo) {
   const key = accountKey(vendor, accountInfo);
   const exact = accounts.find((a) => accountKey(a.vendor, a.account_info) === key);
   if (exact) return exact;
-  if (String(accountInfo || '').trim()) return null;
   const vendorKey = accountKey(vendor, '');
   const sameVendor = accounts.filter((a) => accountKey(a.vendor, '') === vendorKey);
-  return sameVendor.length === 1 ? sameVendor[0] : null;
+  if (sameVendor.length !== 1) return null;
+  const only = sameVendor[0];
+  if (!String(accountInfo || '').trim()) return only;
+  return String(only.account_info || '').trim() ? null : only;
 }
 
 const byDue = (a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : a.id - b.id);
@@ -73,7 +77,11 @@ function planBackfill(bills, { today = todayStr() } = {}) {
       reminder_days: latest.reminder_days ?? 3,
       auto_renew: latest.auto_renew ? 1 : 0,
       cancellation_url: latest.cancellation_url || null,
-      due_day: Number(String(latest.due_date).slice(8, 10)) || null,
+      // A month-end date may be clamped (Feb 28 in a series due the 31st): the
+      // anchor is then the latest day of month the series has used.
+      due_day: isMonthEnd(latest.due_date)
+        ? Math.max(...rows.map((b) => dayOfMonth(b.due_date) || 0)) || null
+        : dayOfMonth(latest.due_date) || null,
     };
 
     const payments = rows
@@ -93,7 +101,8 @@ function planBackfill(bills, { today = todayStr() } = {}) {
     );
 
     const billUpdates = new Map(
-      rows.map((b) => [b.id, { id: b.id, cycle_charges: Number(b.amount) }])
+      // An imported export row's amount includes the balance it carried.
+      rows.map((b) => [b.id, { id: b.id, cycle_charges: Math.max(0, round2(Number(b.amount) - (Number(b.past_due_amount) || 0))) }])
     );
 
     let collapse = null;
@@ -142,6 +151,12 @@ async function backfillAccounts(db, { log = () => {} } = {}) {
     const first = bills.find((b) => b.id === group.billIds[0]);
     let account = matchAccount(existing, first.vendor, first.account_info);
     if (account) existingAccountIds.add(account.id);
+    if (account && !String(account.account_info || '').trim() && String(first.account_info || '').trim()) {
+      // The account gains the number the new bills carry.
+      await dbRun(db, 'UPDATE accounts SET account_info = ?, account_ref = ? WHERE id = ?',
+        [first.account_info, accountRefFrom(first.account_info), account.id]);
+      account.account_info = first.account_info;
+    }
     if (!account) {
       const a = group.account;
       const { lastID } = await dbRun(

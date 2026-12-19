@@ -237,7 +237,7 @@ app.get('/api/bills', async (req, res) => {
 app.get('/api/bills/export', (req, res, next) => requireAdmin(req, res, next), async (req, res) => {
   try {
     const rows = await billService.getAll();
-    const cols = ['id','vendor','amount','due_date','account_info','payment_method','category','notes','recurring','reminder_days','status','created_at'];
+    const cols = ['id','vendor','amount','due_date','account_info','payment_method','category','notes','recurring','reminder_days','status','created_at','past_due_amount'];
     const csv = [cols.join(','), ...rows.map(r => cols.map(c => escapeCSV(r[c])).join(','))].join('\n');
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', 'attachment; filename="billarr-export.csv"');

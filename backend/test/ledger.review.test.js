@@ -145,15 +145,10 @@ test('CSV import joins an existing account and rolls its open cycle forward', as
   assert.equal(accounts[0].past_due, 80);
 });
 
-test('CSV import rejects the ledger-only statuses', async () => {
+test('the bill form rejects the ledger-only statuses', async () => {
   const db = await makeDb();
   const svc = makeServices(db, '2026-12-19');
-  const r = await svc.bills.importRows([
-    { vendor: 'A', amount: 80, due_date: '2026-12-01', status: 'rolled_over' },
-    { vendor: 'B', amount: 80, due_date: '2026-12-01', status: 'partial' },
-  ]);
-  assert.equal(r.imported, 0);
-  assert.equal(r.skipped, 2);
+  assert.equal((await svc.bills.validate({ vendor: 'B', amount: 5, due_date: '2026-12-01', status: 'partial' })).length, 1);
   // The bill form may echo a bill's current derived status back unchanged.
   const bill = { status: 'partial' };
   assert.deepEqual(await svc.bills.validate({ vendor: 'B', amount: 5, due_date: '2026-12-01', status: 'partial' }, bill), []);

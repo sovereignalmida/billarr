@@ -29,7 +29,9 @@ const AUTO_PAYMENT_SOURCES = ['quick', 'migrated'];
 // A cycle that a statement replaced before it came due (e.g. one Billarr
 // opened from the expected amount): the statement's new charges stand in for
 // it, so reports must not count its charges as well.
-const REPLACED_BY_STATEMENT = `(CASE WHEN b.status = 'rolled_over' AND EXISTS (
+// A statement bill is the vendor's own number, so it is never "replaced"
+// even when the next statement arrives inside its payment terms.
+const REPLACED_BY_STATEMENT = `(CASE WHEN b.status = 'rolled_over' AND b.statement_id IS NULL AND EXISTS (
     SELECT 1 FROM bills s JOIN statements st ON st.id = s.statement_id
     WHERE s.id = b.superseded_by AND b.due_date >= st.statement_date) THEN 1 ELSE 0 END)`;
 
@@ -95,6 +97,10 @@ class AccountService {
     if (data.expected_amount !== undefined && data.expected_amount !== null && data.expected_amount !== '') {
       const n = Number(data.expected_amount);
       if (isNaN(n) || n < 0) errors.push('expected_amount must be a non-negative number');
+    }
+    if (data.due_day !== undefined && data.due_day !== null && data.due_day !== '') {
+      const dd = Number(data.due_day);
+      if (!Number.isInteger(dd) || dd < 1 || dd > 31) errors.push('due_day must be a whole number from 1 to 31');
     }
     if (data.reminder_days !== undefined && data.reminder_days !== null) {
       const rd = Number(data.reminder_days);
@@ -223,7 +229,8 @@ class AccountService {
         data.expected_amount === '' || data.expected_amount == null ? null : Number(data.expected_amount),
         data.billing_mode || 'fixed', data.reminder_days ?? 3, data.auto_renew ? 1 : 0,
         data.cancellation_url || null, data.notes || null,
-        data.due_day ?? (isValidDateStr(data.due_date) ? dayOfMonth(data.due_date) : null),
+        data.due_day != null && data.due_day !== '' ? Number(data.due_day)
+          : (isValidDateStr(data.due_date) ? dayOfMonth(data.due_date) : null),
       ]
     );
     return this.getAccount(lastID);
@@ -238,7 +245,7 @@ class AccountService {
       const existing = await this.getAccount(id);
       if (!existing) throw new HttpError(404, 'Account not found');
       const fields = ['name', 'vendor', 'account_info', 'account_ref', 'category', 'payment_method', 'recurring',
-        'expected_amount', 'billing_mode', 'reminder_days', 'auto_renew', 'cancellation_url', 'notes'];
+        'expected_amount', 'billing_mode', 'reminder_days', 'auto_renew', 'cancellation_url', 'notes', 'due_day'];
       const merged = { ...existing };
       for (const f of fields) if (data[f] !== undefined) merged[f] = data[f];
       if (data.account_info !== undefined && data.account_ref === undefined) {
@@ -247,6 +254,7 @@ class AccountService {
       merged.expected_amount = merged.expected_amount === '' || merged.expected_amount == null
         ? null : Number(merged.expected_amount);
       merged.auto_renew = merged.auto_renew ? 1 : 0;
+      merged.due_day = merged.due_day === '' || merged.due_day == null ? null : Number(merged.due_day);
       await dbRun(
         this.db,
         `UPDATE accounts SET ${fields.map((f) => `${f} = ?`).join(', ')} WHERE id = ?`,
@@ -369,7 +377,8 @@ class AccountService {
     const touched = new Set();
     const settled = await dbAll(
       this.db,
-      `${BILL_SELECT} WHERE b.account_id = ? AND b.status IN (${OPEN_SQL}, 'paid') ORDER BY b.due_date, b.id`,
+      `${BILL_SELECT} WHERE b.account_id = ? AND b.status IN (${OPEN_SQL}, 'paid') AND b.superseded_by IS NULL
+       ORDER BY b.due_date, b.id`,
       [accountId]
     );
     for (const b of settled.map(decorateBill)) {
@@ -440,6 +449,7 @@ class AccountService {
     // A statement's total covers every open bill. Billarr's own rollover only
     // moves cycles: an unpaid one-off fee stays a separate debt.
     const open = await this._openBills(account.id, { cyclesOnly: !statementDate });
+    let paidAnchor = null;
 
     if (statementDate) {
       // A statement covers everything the vendor billed up to its date. A cycle
@@ -466,12 +476,15 @@ class AccountService {
       if (reflected.length) {
         let anchor = open[open.length - 1];
         if (!anchor) {
+          // Nothing open: the credit sits on the last paid bill, which stays
+          // paid. It is linked to the statement bill below so the credit is
+          // not released again.
           anchor = decorateBill(await dbGet(
             this.db,
             `${BILL_SELECT} WHERE b.account_id = ? AND b.status = 'paid' ORDER BY b.due_date DESC, b.id DESC LIMIT 1`,
             [account.id]
           ));
-          if (anchor) open.push(anchor);
+          paidAnchor = anchor;
         }
         if (anchor) {
           await dbRun(
@@ -524,6 +537,9 @@ class AccountService {
     for (const b of open) {
       await dbRun(this.db, `UPDATE bills SET status = 'rolled_over', superseded_by = ? WHERE id = ?`, [bill.id, b.id]);
       await this._gcalDelete(b);
+    }
+    if (paidAnchor) {
+      await dbRun(this.db, 'UPDATE bills SET superseded_by = ? WHERE id = ?', [bill.id, paidAnchor.id]);
     }
 
     if (statementDate && open.length) {
@@ -787,7 +803,8 @@ class AccountService {
       cancellation_url: data.cancellation_url || null, on_hold: !!data.on_hold,
     };
 
-    const open = recurring !== 'none' && account.recurring !== 'none' ? await this._openBills(account.id) : [];
+    const open = recurring !== 'none' && account.recurring !== 'none'
+      ? await this._openBills(account.id, { cyclesOnly: true }) : [];
     let bill;
     const latestOpen = open[open.length - 1];
     // 'replace': the typed bill is the same cycle as the open one (e.g. Billarr
@@ -1063,6 +1080,8 @@ class AccountService {
     await dbRun(this.db, 'UPDATE payments SET bill_id = ? WHERE bill_id = ?', [target, bill.id]);
     const { changes } = await dbRun(this.db, 'DELETE FROM bills WHERE id = ?', [bill.id]);
     if (bill.account_id) await this._settleCredit(bill.account_id);
+    // The payments that moved can settle the bill they landed on.
+    if (target) await this._refreshBillStatus(target);
     return { changes };
   }
 
