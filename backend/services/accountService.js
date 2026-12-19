@@ -320,6 +320,7 @@ class AccountService {
     }
 
     let carried = 0;
+    let overdueAtStatement = 0;
     for (const b of open) {
       let paid = b.amount_paid;
       if (statementDate) {
@@ -329,6 +330,9 @@ class AccountService {
           [b.id, statementDate]
         );
         paid = row.s;
+        // Only cycles already past their due date on the statement date count
+        // as past due; one Billarr opened ahead of time (not yet due) does not.
+        if (b.due_date < statementDate) overdueAtStatement += Math.max(0, b.amount - paid);
       }
       carried += b.amount - paid;
     }
@@ -337,7 +341,11 @@ class AccountService {
 
     const base = round2(fields.amount);
     const amount = carry === 'add' ? round2(base + carriedPositive) : base;
-    const pastDue = fields.past_due_amount != null ? round2(fields.past_due_amount) : carriedPositive;
+    let pastDue = fields.past_due_amount != null
+      ? round2(fields.past_due_amount)
+      : (statementDate ? round2(overdueAtStatement) : carriedPositive);
+    // Past due can never exceed what is owed on the new cycle.
+    pastDue = Math.max(0, Math.min(pastDue, Math.max(0, amount)));
     const cycleCharges = fields.cycle_charges != null
       ? fields.cycle_charges
       : (carry === 'add' ? base : Math.max(0, round2(base - pastDue)));

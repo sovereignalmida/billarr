@@ -100,10 +100,16 @@ class StatementService {
         account.billing_mode = 'statement';
       }
 
+      // Blank "past due": use the statement's own numbers when it has them.
+      let pastDue = s.past_due_amount;
+      if (pastDue == null && s.previous_balance != null && s.payments_received != null) {
+        pastDue = Math.max(0, round2(s.previous_balance - s.payments_received));
+      }
+
       const bill = await this.accounts._startCycle(account, {
         due_date: s.due_date,
         amount: Math.max(0, s.total_due),
-        past_due_amount: s.past_due_amount,
+        past_due_amount: pastDue,
         cycle_charges: cycleChargesOf(s),
         statement_id: lastID,
       }, { carry: 'included', statementDate: s.statement_date });
