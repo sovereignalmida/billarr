@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useId } from 'react';
 import { todayISO } from '../utils/ledger';
 
 const RECURRING = ['none', 'weekly', 'monthly', 'quarterly', 'annually'];
@@ -7,6 +7,7 @@ const toNumberOrNull = (v) => (v === '' || v === null || v === undefined ? null 
 
 /** Record money sent to an account. Defaults to paying the full balance today. */
 export function PaymentForm({ account, defaultAmount, billId, onSubmit, onCancel, busy }) {
+  const uid = useId();
   const [form, setForm] = useState({
     amount: defaultAmount > 0 ? defaultAmount.toFixed(2) : '',
     paid_on: todayISO(),
@@ -31,22 +32,22 @@ export function PaymentForm({ account, defaultAmount, billId, onSubmit, onCancel
       <h4>Record a payment</h4>
       <div className="form-row">
         <div className="form-group">
-          <label>Amount *</label>
-          <input type="number" step="0.01" min="0.01" required value={form.amount} onChange={set('amount')} autoFocus />
+          <label htmlFor={`${uid}-f1`}>Amount *</label>
+          <input id={`${uid}-f1`} type="number" step="0.01" min="0.01" required value={form.amount} onChange={set('amount')} autoFocus />
         </div>
         <div className="form-group">
-          <label>Paid on *</label>
-          <input type="date" required value={form.paid_on} onChange={set('paid_on')} />
+          <label htmlFor={`${uid}-f2`}>Paid on *</label>
+          <input id={`${uid}-f2`} type="date" required value={form.paid_on} onChange={set('paid_on')} />
         </div>
       </div>
       <div className="form-row">
         <div className="form-group">
-          <label>Payment method</label>
-          <input type="text" value={form.payment_method} onChange={set('payment_method')} placeholder="e.g. debit-card" />
+          <label htmlFor={`${uid}-f3`}>Payment method</label>
+          <input id={`${uid}-f3`} type="text" value={form.payment_method} onChange={set('payment_method')} placeholder="e.g. debit-card" />
         </div>
         <div className="form-group">
-          <label>Confirmation #</label>
-          <input type="text" value={form.confirmation} onChange={set('confirmation')} />
+          <label htmlFor={`${uid}-f4`}>Confirmation #</label>
+          <input id={`${uid}-f4`} type="text" value={form.confirmation} onChange={set('confirmation')} />
         </div>
       </div>
       <p className="ledger-hint">
@@ -62,6 +63,7 @@ export function PaymentForm({ account, defaultAmount, billId, onSubmit, onCancel
 
 /** Copy the numbers from a vendor statement. Only dates and total due are required. */
 export function StatementForm({ onSubmit, onCancel, busy }) {
+  const uid = useId();
   const [more, setMore] = useState(false);
   const [form, setForm] = useState({
     statement_date: todayISO(), due_date: '', total_due: '',
@@ -80,8 +82,8 @@ export function StatementForm({ onSubmit, onCancel, busy }) {
 
   const moneyField = (key, label) => (
     <div className="form-group">
-      <label>{label}</label>
-      <input type="number" step="0.01" value={form[key]} onChange={set(key)} />
+      <label htmlFor={`${uid}-${key}`}>{label}</label>
+      <input id={`${uid}-${key}`} type="number" step="0.01" value={form[key]} onChange={set(key)} />
     </div>
   );
 
@@ -90,18 +92,18 @@ export function StatementForm({ onSubmit, onCancel, busy }) {
       <h4>New statement</h4>
       <div className="form-row">
         <div className="form-group">
-          <label>Statement date *</label>
-          <input type="date" required value={form.statement_date} onChange={set('statement_date')} />
+          <label htmlFor={`${uid}-f6`}>Statement date *</label>
+          <input id={`${uid}-f6`} type="date" required value={form.statement_date} onChange={set('statement_date')} />
         </div>
         <div className="form-group">
-          <label>Due date *</label>
-          <input type="date" required value={form.due_date} onChange={set('due_date')} />
+          <label htmlFor={`${uid}-f7`}>Due date *</label>
+          <input id={`${uid}-f7`} type="date" required value={form.due_date} onChange={set('due_date')} />
         </div>
       </div>
       <div className="form-row">
         <div className="form-group">
-          <label>Total amount due *</label>
-          <input type="number" step="0.01" required value={form.total_due} onChange={set('total_due')} />
+          <label htmlFor={`${uid}-f8`}>Total amount due *</label>
+          <input id={`${uid}-f8`} type="number" step="0.01" required value={form.total_due} onChange={set('total_due')} />
           <small>The full amount on the statement, including anything past due.</small>
         </div>
         {moneyField('past_due_amount', 'Past due')}
@@ -138,6 +140,7 @@ export function StatementForm({ onSubmit, onCancel, busy }) {
 
 /** Account defaults: name, cadence, how amounts are set. */
 export function AccountSettingsForm({ account, onSubmit, onCancel, busy, isNew = false }) {
+  const uid = useId();
   const [form, setForm] = useState({
     name: account?.name || '',
     vendor: account?.vendor || '',
@@ -168,34 +171,34 @@ export function AccountSettingsForm({ account, onSubmit, onCancel, busy, isNew =
       <h4>{isNew ? 'New account' : 'Account settings'}</h4>
       <div className="form-row">
         <div className="form-group">
-          <label>Name *</label>
-          <input type="text" required value={form.name} onChange={set('name')} autoFocus={isNew} />
+          <label htmlFor={`${uid}-f9`}>Name *</label>
+          <input id={`${uid}-f9`} type="text" required value={form.name} onChange={set('name')} autoFocus={isNew} />
         </div>
         <div className="form-group">
-          <label>Account info</label>
-          <input type="text" value={form.account_info} onChange={set('account_info')} placeholder="e.g. ending 4821" />
-        </div>
-      </div>
-      <div className="form-row">
-        <div className="form-group">
-          <label>Category</label>
-          <input type="text" value={form.category} onChange={set('category')} />
-        </div>
-        <div className="form-group">
-          <label>Payment method</label>
-          <input type="text" value={form.payment_method} onChange={set('payment_method')} />
+          <label htmlFor={`${uid}-f10`}>Account info</label>
+          <input id={`${uid}-f10`} type="text" value={form.account_info} onChange={set('account_info')} placeholder="e.g. ending 4821" />
         </div>
       </div>
       <div className="form-row">
         <div className="form-group">
-          <label>Repeats</label>
-          <select value={form.recurring} onChange={set('recurring')}>
+          <label htmlFor={`${uid}-f11`}>Category</label>
+          <input id={`${uid}-f11`} type="text" value={form.category} onChange={set('category')} />
+        </div>
+        <div className="form-group">
+          <label htmlFor={`${uid}-f12`}>Payment method</label>
+          <input id={`${uid}-f12`} type="text" value={form.payment_method} onChange={set('payment_method')} />
+        </div>
+      </div>
+      <div className="form-row">
+        <div className="form-group">
+          <label htmlFor={`${uid}-f13`}>Repeats</label>
+          <select id={`${uid}-f13`} value={form.recurring} onChange={set('recurring')}>
             {RECURRING.map((r) => <option key={r} value={r}>{r === 'none' ? 'One-off' : r}</option>)}
           </select>
         </div>
         <div className="form-group">
-          <label>Amount comes from</label>
-          <select value={form.billing_mode} onChange={set('billing_mode')}>
+          <label htmlFor={`${uid}-f14`}>Amount comes from</label>
+          <select id={`${uid}-f14`} value={form.billing_mode} onChange={set('billing_mode')}>
             <option value="fixed">A fixed amount (subscriptions, rent)</option>
             <option value="statement">Each statement (utilities, cards)</option>
           </select>
@@ -203,28 +206,28 @@ export function AccountSettingsForm({ account, onSubmit, onCancel, busy, isNew =
       </div>
       <div className="form-row">
         <div className="form-group">
-          <label>{form.billing_mode === 'fixed' ? 'Amount each cycle' : 'Typical amount'}</label>
-          <input type="number" step="0.01" min="0" value={form.expected_amount} onChange={set('expected_amount')} />
+          <label htmlFor={`${uid}-f15`}>{form.billing_mode === 'fixed' ? 'Amount each cycle' : 'Typical amount'}</label>
+          <input id={`${uid}-f15`} type="number" step="0.01" min="0" value={form.expected_amount} onChange={set('expected_amount')} />
           {form.billing_mode === 'fixed' && <small>New bills open automatically at this amount.</small>}
         </div>
         <div className="form-group">
-          <label>Reminder (days before)</label>
-          <input type="number" min="0" max="30" value={form.reminder_days} onChange={set('reminder_days')} />
+          <label htmlFor={`${uid}-f16`}>Reminder (days before)</label>
+          <input id={`${uid}-f16`} type="number" min="0" max="30" value={form.reminder_days} onChange={set('reminder_days')} />
         </div>
       </div>
       {isNew && form.billing_mode === 'fixed' && (
         <div className="form-row">
           <div className="form-group">
-            <label>First due date</label>
-            <input type="date" value={form.first_due_date} onChange={set('first_due_date')} />
+            <label htmlFor={`${uid}-f17`}>First due date</label>
+            <input id={`${uid}-f17`} type="date" value={form.first_due_date} onChange={set('first_due_date')} />
             <small>Opens the first bill. Leave empty to add one later.</small>
           </div>
           <div className="form-group" />
         </div>
       )}
       <div className="form-group">
-        <label>Notes</label>
-        <textarea rows="2" value={form.notes} onChange={set('notes')} />
+        <label htmlFor={`${uid}-f18`}>Notes</label>
+        <textarea id={`${uid}-f18`} rows="2" value={form.notes} onChange={set('notes')} />
       </div>
       <div className="form-actions">
         <button type="button" className="btn-secondary" onClick={onCancel}>Cancel</button>
