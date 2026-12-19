@@ -6,7 +6,11 @@
  */
 
 const { dbAll, dbRun } = require('../db');
-const { VALID_STATUSES, VALID_RECURRING } = require('../constants');
+const { VALID_RECURRING } = require('../constants');
+
+// Statuses a person (or an import) may set. 'partial' and 'rolled_over' are
+// derived by the ledger from payments and rollovers.
+const INPUT_STATUSES = ['pending', 'paid', 'overdue'];
 const { backfillAccounts } = require('../db/accountBackfill');
 
 /** Record a price change in bill_amount_history when amount differs. */
@@ -33,7 +37,11 @@ class BillService {
 
   // ─── Validation ────────────────────────────────────────────────────────────
 
-  validate({ vendor, amount, due_date, reminder_days, status, recurring, cycle_mode }) {
+  /**
+   * @param {object} [existing] the bill being edited: its current derived
+   *        status may be sent back unchanged (the form echoes it).
+   */
+  validate({ vendor, amount, due_date, reminder_days, status, recurring, cycle_mode }, existing = null) {
     const errors = [];
     if (!vendor || !String(vendor).trim()) {
       errors.push('vendor is required');
@@ -48,8 +56,8 @@ class BillService {
       const rd = Number(reminder_days);
       if (isNaN(rd) || rd < 0 || rd > 30) errors.push('reminder_days must be between 0 and 30');
     }
-    if (status && !VALID_STATUSES.includes(status)) {
-      errors.push(`status must be one of: ${VALID_STATUSES.join(', ')}`);
+    if (status && !INPUT_STATUSES.includes(status) && !(existing && existing.status === status)) {
+      errors.push(`status must be one of: ${INPUT_STATUSES.join(', ')}`);
     }
     if (recurring && !VALID_RECURRING.includes(recurring)) {
       errors.push(`recurring must be one of: ${VALID_RECURRING.join(', ')}`);
@@ -127,8 +135,14 @@ class BillService {
       stmt.finalize(resolve);
     });
 
-    // Imported rows arrive without accounts; link them like the upgrade migration does.
-    const linked = await this.accounts.locked(() => backfillAccounts(this.db));
+    // Imported rows arrive without accounts; link them like the upgrade migration
+    // does, then reconcile accounts that already had cycles (one open cycle,
+    // credit applied).
+    const linked = await this.accounts.locked(async () => {
+      const result = await backfillAccounts(this.db);
+      await this.accounts._reconcileAccounts(result.existingAccountIds);
+      return result;
+    });
     return { imported, skipped, collapsed: linked.collapses.length };
   }
 }

@@ -1,22 +1,24 @@
 import React, { useState, useMemo } from 'react';
 import { MONTH_NAMES, advanceDate, fmt } from '../utils/dates';
-import { cycleCharges, statusLabel, pastDueLeft } from '../utils/ledger';
+import { cycleCharges, statusLabel, pastDueLeft, outstandingCharges } from '../utils/ledger';
 
 // Totals use each cycle's own charges, so a balance carried into a later bill
 // isn't counted again in that later month.
 import './ExpensesView.css';
 
-function getYearOccurrences(dueDateStr, recurring, targetYear) {
+function getYearOccurrences(dueDateStr, recurring, targetYear, anchorDay) {
   const results = [];
   // Use noon to avoid DST edge cases shifting dates
   let d = new Date(dueDateStr + 'T12:00:00');
   if (isNaN(d.getTime()) || d.getFullYear() > targetYear) return results;
+  // Month-based series keep their day (Jan 31 → Feb 28 → Mar 31)
+  const day = anchorDay || d.getDate();
   // Advance to target year
-  while (d.getFullYear() < targetYear) d = advanceDate(d, recurring);
+  while (d.getFullYear() < targetYear) d = advanceDate(d, recurring, day);
   // Collect all occurrences in target year
   while (d.getFullYear() === targetYear) {
     results.push(new Date(d));
-    d = advanceDate(d, recurring);
+    d = advanceDate(d, recurring, day);
   }
   return results;
 }
@@ -46,7 +48,7 @@ function buildMonthData(bills, targetYear) {
     // Paused series: no future projections until resumed.
     .filter(b => b.recurring && b.recurring !== 'none' && !b.on_hold)
     .forEach(bill => {
-      getYearOccurrences(bill.due_date, bill.recurring, targetYear).forEach(date => {
+      getYearOccurrences(bill.due_date, bill.recurring, targetYear, bill.due_day).forEach(date => {
         if (date <= today) return; // only project future dates
         const m = date.getMonth();
         // Dedup: skip if same vendor already has an actual bill in this month
@@ -63,10 +65,13 @@ function buildMonthData(bills, targetYear) {
       });
     });
 
+  // Paid = each cycle's own charges minus what is still owed on them, so a
+  // partial payment counts and a rolled-over cycle counts once its debt clears.
+  const outstanding = outstandingCharges(bills);
   return months.map(m => {
     const all = [...m.actual, ...m.projected];
     const total   = all.reduce((s, b) => s + cycleCharges(b), 0);
-    const paid    = m.actual.filter(b => b.status === 'paid').reduce((s, b) => s + cycleCharges(b), 0);
+    const paid    = m.actual.reduce((s, b) => s + cycleCharges(b) - (outstanding.get(b.id) || 0), 0);
     const pending = total - paid;
     return { actual: m.actual, projected: m.projected, total, paid, pending };
   });

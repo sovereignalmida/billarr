@@ -129,6 +129,8 @@ const MIGRATIONS = [
         cancellation_url TEXT,
         notes            TEXT,
         archived         INTEGER NOT NULL DEFAULT 0,
+        due_day          INTEGER,
+        skip_through     TEXT,
         created_at       DATETIME DEFAULT CURRENT_TIMESTAMP
       )`,
       `CREATE TABLE IF NOT EXISTS statements (
@@ -177,7 +179,14 @@ const MIGRATIONS = [
     // Turn existing bill rows into accounts + payments and collapse unpaid pile-ups.
     name: '013_backfill_accounts',
     sql: [],
-    run: (db) => require('./accountBackfill').backfillAccounts(db, { log: console.log })
+    run: async (db) => {
+      const result = await require('./accountBackfill').backfillAccounts(db, { log: console.log });
+      // Bills for one vendor with and without the account number can land on
+      // the same account in two groups: reconcile those (one open cycle).
+      const AccountService = require('../services/accountService');
+      await new AccountService(db)._reconcileAccounts(result.existingAccountIds);
+      return result;
+    }
   }
 ];
 

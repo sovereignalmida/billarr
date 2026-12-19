@@ -6,6 +6,7 @@
  */
 
 const { dbAll, dbGet } = require('../db');
+const { REPLACED_BY_STATEMENT } = require('./accountService');
 
 /** Monthly-equivalent normalisation for recurring amounts */
 function monthlyEquivalent(amount, recurring) {
@@ -19,8 +20,11 @@ function monthlyEquivalent(amount, recurring) {
 }
 
 // Charges that belong to a cycle itself (excludes balances carried in from
-// earlier cycles), so rolled-over amounts are never counted twice.
-const CHARGES = `COALESCE(b.cycle_charges, b.amount - COALESCE(b.past_due_amount, 0))`;
+// earlier cycles), so rolled-over amounts are never counted twice. A cycle a
+// statement replaced before it came due counts 0: the statement's new charges
+// stand in for it.
+const CHARGES = `(CASE WHEN ${REPLACED_BY_STATEMENT} = 1 THEN 0
+                       ELSE COALESCE(b.cycle_charges, b.amount - COALESCE(b.past_due_amount, 0)) END)`;
 const BALANCE = `(b.amount - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0))`;
 const OPEN = `b.status IN ('pending', 'overdue', 'partial')`;
 // Past-due portion still unpaid: payments clear the oldest debt first.
@@ -98,7 +102,7 @@ class ReportService {
     const row = await dbGet(
       this.db,
       `SELECT COUNT(*) AS count FROM bills b
-       WHERE ${OPEN} AND b.due_date < date('now', 'localtime')`
+       WHERE ${OPEN} AND (b.due_date < date('now', 'localtime') OR b.status = 'overdue')`
     );
     return row ? row.count : 0;
   }

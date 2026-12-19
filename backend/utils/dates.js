@@ -7,28 +7,36 @@ const VALID_RECURRING = ['none', 'weekly', 'monthly', 'quarterly', 'annually'];
 
 /**
  * Advance a Date by one recurring interval. Returns a new Date, or null for 'none'.
+ *
+ * Month-based intervals land on `anchorDay` (default: the date's own day),
+ * clamped to the month's length: Jan 31 → Feb 28 → Mar 31 when the anchor is
+ * 31. Passing the series' anchor keeps a clamped date from drifting the
+ * whole series to the 28th.
  */
-function advanceDate(date, recurring) {
-  const next = new Date(date);
-  switch (recurring) {
-    case 'weekly':    next.setDate(next.getDate() + 7);         break;
-    case 'monthly':   next.setMonth(next.getMonth() + 1);       break;
-    case 'quarterly': next.setMonth(next.getMonth() + 3);       break;
-    case 'annually':  next.setFullYear(next.getFullYear() + 1); break;
-    default: return null;
+function advanceDate(date, recurring, anchorDay = date.getDate()) {
+  const months = { monthly: 1, quarterly: 3, annually: 12 }[recurring];
+  if (recurring === 'weekly') {
+    const next = new Date(date);
+    next.setDate(next.getDate() + 7);
+    return next;
   }
-  // Clamp month-end overflow: Jan 31 + 1 month is Feb 28/29, not Mar 3.
-  if (recurring !== 'weekly' && next.getDate() !== date.getDate()) next.setDate(0);
+  if (!months) return null;
+  const next = new Date(date);
+  next.setDate(1);
+  next.setMonth(next.getMonth() + months);
+  const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+  next.setDate(Math.min(anchorDay, lastDay));
   return next;
 }
 
 /**
  * Given a YYYY-MM-DD string and a recurring interval, return the next
- * due date as a YYYY-MM-DD string, or null for 'none'.
+ * due date as a YYYY-MM-DD string, or null for 'none'. `anchorDay` is the
+ * series' day of month (see advanceDate).
  */
-function nextDueDateStr(dueDateStr, recurring) {
+function nextDueDateStr(dueDateStr, recurring, anchorDay) {
   const d = new Date(dueDateStr + 'T12:00:00');
-  const next = advanceDate(d, recurring);
+  const next = advanceDate(d, recurring, anchorDay || d.getDate());
   if (!next) return null;
   return next.toISOString().split('T')[0];
 }
@@ -58,10 +66,23 @@ function addDaysStr(dateStr, days) {
   return d.toISOString().split('T')[0];
 }
 
+/** Day of month of a YYYY-MM-DD string. */
+function dayOfMonth(dateStr) {
+  return Number(String(dateStr).slice(8, 10));
+}
+
+/** True when a YYYY-MM-DD string is the last day of its month (a clamped date). */
+function isMonthEnd(dateStr) {
+  return addDaysStr(dateStr, 1).slice(8, 10) === '01';
+}
+
 function isValidDateStr(s) {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
   const d = new Date(s + 'T00:00:00Z');
   return !isNaN(d.getTime()) && d.toISOString().startsWith(s);
 }
 
-module.exports = { advanceDate, nextDueDateStr, getDaysUntilDue, todayStr, addDaysStr, isValidDateStr, VALID_RECURRING };
+module.exports = {
+  advanceDate, nextDueDateStr, getDaysUntilDue, todayStr, addDaysStr, isValidDateStr, dayOfMonth, isMonthEnd,
+  VALID_RECURRING,
+};

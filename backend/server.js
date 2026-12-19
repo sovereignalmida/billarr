@@ -280,11 +280,11 @@ app.post('/api/bills', async (req, res) => {
 });
 
 app.put('/api/bills/:id', async (req, res) => {
-  const errors = billService.validate(req.body);
-  if (errors.length > 0) return res.status(400).json({ errors });
   try {
     const existing = await billService.getById(req.params.id);
     if (!existing) return res.status(404).json({ error: 'Bill not found' });
+    const errors = billService.validate(req.body, existing);
+    if (errors.length > 0) return res.status(400).json({ errors });
     const result = await billService.update(req.params.id, req.body, existing);
     res.json({ message: 'Bill updated successfully', ...result });
   } catch (err) {

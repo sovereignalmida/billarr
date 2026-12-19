@@ -122,7 +122,10 @@ class StatementService {
     return this.accounts.locked(async () => {
       const existing = await dbGet(this.db, 'SELECT * FROM statements WHERE id = ?', [id]);
       if (!existing) throw new HttpError(404, 'Statement not found');
-      const s = this._normalise({ ...existing, ...data });
+      const merged = { ...existing, ...data };
+      const errors = this.validate(merged);
+      if (errors.length) throw new HttpError(400, errors.join('; '));
+      const s = this._normalise(merged);
       await dbRun(
         this.db,
         `UPDATE statements SET statement_date = ?, due_date = ?, previous_balance = ?, payments_received = ?,
@@ -139,6 +142,7 @@ class StatementService {
           'UPDATE bills SET due_date = ?, amount = ?, past_due_amount = ?, cycle_charges = ? WHERE id = ?',
           [s.due_date, Math.max(0, s.total_due), pastDue, cycleChargesOf({ ...s, past_due_amount: pastDue }), bill.id]
         );
+        await this.accounts._settleCredit(bill.account_id);
         const fresh = await this.accounts._refreshBillStatus(bill.id);
         await this.accounts._gcalUpdate(fresh);
       }

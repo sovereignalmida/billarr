@@ -15,8 +15,10 @@ function buildProjectedBills(bills, year, month) {
     .filter(b => b.recurring && b.recurring !== 'none' && isOpen(b) && !b.on_hold)
     .forEach(bill => {
       let cur = new Date(bill.due_date + 'T12:00:00');
+      // Month-based series keep their day (Jan 31 → Feb 28 → Mar 31)
+      const anchorDay = bill.due_day || cur.getDate();
       for (let i = 0; i < 600; i++) {
-        const next = advanceDate(cur, bill.recurring);
+        const next = advanceDate(cur, bill.recurring, anchorDay);
         if (!next) break;
         cur = next;
         const cy = cur.getFullYear();

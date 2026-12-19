@@ -8,6 +8,7 @@
  */
 
 const { dbAll, dbGet, dbRun } = require('../db');
+const { todayStr } = require('../utils/dates');
 
 const UNPAID = new Set(['pending', 'overdue']);
 
@@ -23,6 +24,22 @@ function accountRefFrom(accountInfo) {
   return digits.length >= 4 ? digits.slice(-4) : null;
 }
 
+/**
+ * The account a vendor + account info belongs to, from a list of accounts.
+ * Exact match first; a blank account info falls back to the vendor's only
+ * account, so a bill typed without the account number joins the existing
+ * ledger instead of starting a duplicate.
+ */
+function matchAccount(accounts, vendor, accountInfo) {
+  const key = accountKey(vendor, accountInfo);
+  const exact = accounts.find((a) => accountKey(a.vendor, a.account_info) === key);
+  if (exact) return exact;
+  if (String(accountInfo || '').trim()) return null;
+  const vendorKey = accountKey(vendor, '');
+  const sameVendor = accounts.filter((a) => accountKey(a.vendor, '') === vendorKey);
+  return sameVendor.length === 1 ? sameVendor[0] : null;
+}
+
 const byDue = (a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : a.id - b.id);
 const round2 = (n) => Math.round(n * 100) / 100;
 
@@ -30,7 +47,7 @@ const round2 = (n) => Math.round(n * 100) / 100;
  * Pure planning step. `bills` are rows from the bills table with account_id null.
  * Returns what would be written; nothing touches the database.
  */
-function planBackfill(bills) {
+function planBackfill(bills, { today = todayStr() } = {}) {
   const groups = new Map();
   for (const bill of bills) {
     const key = accountKey(bill.vendor, bill.account_info);
@@ -56,6 +73,7 @@ function planBackfill(bills) {
       reminder_days: latest.reminder_days ?? 3,
       auto_renew: latest.auto_renew ? 1 : 0,
       cancellation_url: latest.cancellation_url || null,
+      due_day: Number(String(latest.due_date).slice(8, 10)) || null,
     };
 
     const payments = rows
@@ -63,7 +81,7 @@ function planBackfill(bills) {
       .map((b) => ({
         bill_id: b.id,
         amount: Number(b.amount),
-        paid_on: b.due_date,
+        paid_on: b.due_date < today ? b.due_date : today,
         payment_method: b.payment_method || null,
       }))
       .filter((p) => p.amount > 0);
@@ -104,10 +122,6 @@ function planBackfill(bills) {
   return plan;
 }
 
-async function findAccountByKey(db, key) {
-  const rows = await dbAll(db, 'SELECT id, vendor, account_info FROM accounts WHERE archived = 0');
-  return rows.find((a) => accountKey(a.vendor, a.account_info) === key) || null;
-}
 
 /**
  * Apply the plan for every bill without an account. Reuses an existing active
@@ -116,25 +130,30 @@ async function findAccountByKey(db, key) {
  */
 async function backfillAccounts(db, { log = () => {} } = {}) {
   const bills = await dbAll(db, 'SELECT * FROM bills WHERE account_id IS NULL ORDER BY due_date, id');
-  if (bills.length === 0) return { accounts: 0, payments: 0, collapses: [] };
+  if (bills.length === 0) return { accounts: 0, payments: 0, collapses: [], existingAccountIds: [] };
+  const existing = await dbAll(db, 'SELECT id, vendor, account_info FROM accounts WHERE archived = 0 ORDER BY id');
+  const existingAccountIds = new Set();
 
   const plan = planBackfill(bills);
   let accountsCreated = 0;
   let paymentsCreated = 0;
 
   for (const group of plan) {
-    let account = await findAccountByKey(db, group.key);
+    const first = bills.find((b) => b.id === group.billIds[0]);
+    let account = matchAccount(existing, first.vendor, first.account_info);
+    if (account) existingAccountIds.add(account.id);
     if (!account) {
       const a = group.account;
       const { lastID } = await dbRun(
         db,
         `INSERT INTO accounts (name, vendor, account_info, account_ref, category, payment_method, recurring,
-                               expected_amount, billing_mode, reminder_days, auto_renew, cancellation_url)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                               expected_amount, billing_mode, reminder_days, auto_renew, cancellation_url, due_day)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [a.name, a.vendor, a.account_info, a.account_ref, a.category, a.payment_method, a.recurring,
-         a.expected_amount, a.billing_mode, a.reminder_days, a.auto_renew, a.cancellation_url]
+         a.expected_amount, a.billing_mode, a.reminder_days, a.auto_renew, a.cancellation_url, a.due_day]
       );
-      account = { id: lastID };
+      account = { id: lastID, vendor: a.vendor, account_info: a.account_info };
+      existing.push(account);
       accountsCreated++;
     }
 
@@ -170,7 +189,9 @@ async function backfillAccounts(db, { log = () => {} } = {}) {
 
   const collapses = plan.filter((g) => g.collapse).map((g) => g.collapse);
   log(`  📒 Linked ${bills.length} bill(s): ${accountsCreated} new account(s), ${paymentsCreated} payment record(s), ${collapses.length} pile-up(s) collapsed`);
-  return { accounts: accountsCreated, payments: paymentsCreated, collapses };
+  // Accounts that already had cycles before this run: callers reconcile them
+  // (one open cycle, credit applied) since the plan only saw the new rows.
+  return { accounts: accountsCreated, payments: paymentsCreated, collapses, existingAccountIds: [...existingAccountIds] };
 }
 
-module.exports = { planBackfill, backfillAccounts, accountKey, accountRefFrom };
+module.exports = { planBackfill, backfillAccounts, accountKey, accountRefFrom, matchAccount };

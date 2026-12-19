@@ -27,8 +27,13 @@ export function findAccountFor(accounts, vendor, accountInfo) {
   return sameVendor.length === 1 ? sameVendor[0] : null;
 }
 
-/** Charges that belong to this cycle alone (excludes balance carried in). */
+/**
+ * Charges that belong to this cycle alone (excludes balance carried in).
+ * A cycle a statement replaced before it came due counts 0: the statement's
+ * new charges stand in for it.
+ */
 export function cycleCharges(bill) {
+  if (bill.replaced_by_statement) return 0;
   if (bill.cycle_charges != null) return Number(bill.cycle_charges);
   return Number(bill.amount) - Number(bill.past_due_amount || 0);
 }
@@ -43,6 +48,48 @@ export function balanceOf(bill) {
 export function pastDueLeft(bill) {
   if (bill.past_due_remaining != null) return Number(bill.past_due_remaining);
   return isOpen(bill) ? Math.max(0, Number(bill.past_due_amount || 0) - Number(bill.amount_paid || 0)) : 0;
+}
+
+/**
+ * How much of each bill's own charges is still unpaid, by bill id.
+ *
+ * Open bills: payments clear carried debt first, so the cycle's own charges
+ * are what's left after the past-due part. Rolled-over bills: their balance
+ * lives on the bill that absorbed them (followed to the end of the chain);
+ * the unpaid past due there is spread over the chain newest first, because
+ * the oldest debt is paid off first.
+ */
+export function outstandingCharges(bills) {
+  const byId = new Map(bills.map((b) => [b.id, b]));
+  const out = new Map();
+  const chains = new Map(); // head id -> rolled bills that ended up in it
+  for (const b of bills) {
+    const charges = cycleCharges(b);
+    if (b.status === 'rolled_over') {
+      let head = b;
+      for (let i = 0; i < 1000 && head && head.status === 'rolled_over'; i++) head = byId.get(head.superseded_by);
+      if (head) {
+        if (!chains.has(head.id)) chains.set(head.id, []);
+        chains.get(head.id).push(b);
+      } else {
+        out.set(b.id, 0);
+      }
+    } else if (isOpen(b)) {
+      out.set(b.id, Math.min(charges, Math.max(0, balanceOf(b) - pastDueLeft(b))));
+    } else {
+      out.set(b.id, 0);
+    }
+  }
+  for (const [headId, rolled] of chains) {
+    let unpaid = pastDueLeft(byId.get(headId));
+    rolled.sort((a, b) => (a.due_date < b.due_date ? 1 : a.due_date > b.due_date ? -1 : b.id - a.id));
+    for (const b of rolled) {
+      const part = Math.min(cycleCharges(b), unpaid);
+      out.set(b.id, part);
+      unpaid -= part;
+    }
+  }
+  return out;
 }
 
 export function statusLabel(status) {

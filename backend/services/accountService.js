@@ -15,8 +15,8 @@
 
 const { dbGet, dbAll, dbRun } = require('../db');
 const { OPEN_STATUSES, VALID_RECURRING, BILLING_MODES, EPSILON, ROLLOVER_LEAD_DAYS } = require('../constants');
-const { nextDueDateStr, todayStr, addDaysStr, isValidDateStr } = require('../utils/dates');
-const { accountKey, accountRefFrom } = require('../db/accountBackfill');
+const { nextDueDateStr, todayStr, addDaysStr, isValidDateStr, dayOfMonth, isMonthEnd } = require('../utils/dates');
+const { accountRefFrom, matchAccount } = require('../db/accountBackfill');
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
@@ -26,9 +26,21 @@ const OPEN_SQL = OPEN_STATUSES.map((s) => `'${s}'`).join(',');
 // "mark paid" removes these; payments the user entered explicitly are kept.
 const AUTO_PAYMENT_SOURCES = ['quick', 'migrated'];
 
+// A cycle that a statement replaced before it came due (e.g. one Billarr
+// opened from the expected amount): the statement's new charges stand in for
+// it, so reports must not count its charges as well.
+const REPLACED_BY_STATEMENT = `(CASE WHEN b.status = 'rolled_over' AND EXISTS (
+    SELECT 1 FROM bills s JOIN statements st ON st.id = s.statement_id
+    WHERE s.id = b.superseded_by AND b.due_date >= st.statement_date) THEN 1 ELSE 0 END)`;
+
+// In a recurring account, one-off bills (an equipment fee, say) aren't cycles.
+const IS_CYCLE = `COALESCE(b.recurring, 'none') != 'none'`;
+
 const BILL_SELECT = `
   SELECT b.*,
-         COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0) AS amount_paid
+         COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0) AS amount_paid,
+         (SELECT a.due_day FROM accounts a WHERE a.id = b.account_id) AS due_day,
+         ${REPLACED_BY_STATEMENT} AS replaced_by_statement
   FROM bills b`;
 
 function decorateBill(b) {
@@ -106,22 +118,34 @@ class AccountService {
     return rows.map(decorateBill);
   }
 
-  async _openBills(accountId) {
+  /** Open bills, oldest first. `cyclesOnly` leaves out one-off bills. */
+  async _openBills(accountId, { cyclesOnly = false } = {}) {
     const rows = await dbAll(
       this.db,
-      `${BILL_SELECT} WHERE b.account_id = ? AND b.status IN (${OPEN_SQL}) ORDER BY b.due_date ASC, b.id ASC`,
+      `${BILL_SELECT} WHERE b.account_id = ? AND b.status IN (${OPEN_SQL}) ${cyclesOnly ? `AND ${IS_CYCLE}` : ''}
+       ORDER BY b.due_date ASC, b.id ASC`,
       [accountId]
     );
     return rows.map(decorateBill);
   }
 
+  /**
+   * The newest cycle. For a recurring account that is the newest recurring
+   * bill, so a one-off fee doesn't become the anchor for the next cycle or
+   * the source of the account's defaults.
+   */
   async _latestCycle(accountId) {
-    return decorateBill(await dbGet(
+    const account = await this.getAccount(accountId);
+    const query = (cyclesOnly) => dbGet(
       this.db,
-      `${BILL_SELECT} WHERE b.account_id = ? AND b.status != 'rolled_over'
+      `${BILL_SELECT} WHERE b.account_id = ? AND b.status != 'rolled_over' ${cyclesOnly ? `AND ${IS_CYCLE}` : ''}
        ORDER BY b.due_date DESC, b.id DESC LIMIT 1`,
       [accountId]
-    ));
+    );
+    let row = null;
+    if (account && account.recurring !== 'none') row = await query(true);
+    if (!row) row = await query(false);
+    return decorateBill(row);
   }
 
   async _unappliedCredit(accountId) {
@@ -179,14 +203,8 @@ class AccountService {
    * still lands on the existing ledger instead of starting a duplicate.
    */
   async findMatching(vendor, accountInfo) {
-    const key = accountKey(vendor, accountInfo);
     const rows = await dbAll(this.db, 'SELECT * FROM accounts WHERE archived = 0 ORDER BY id');
-    const exact = rows.find((a) => accountKey(a.vendor, a.account_info) === key);
-    if (exact) return exact;
-    if (String(accountInfo || '').trim()) return null;
-    const vendorKey = accountKey(vendor, '');
-    const sameVendor = rows.filter((a) => accountKey(a.vendor, '') === vendorKey);
-    return sameVendor.length === 1 ? sameVendor[0] : null;
+    return matchAccount(rows, vendor, accountInfo);
   }
 
   // ─── Account CRUD ──────────────────────────────────────────────────────────
@@ -196,8 +214,8 @@ class AccountService {
     const { lastID } = await dbRun(
       this.db,
       `INSERT INTO accounts (name, vendor, account_info, account_ref, category, payment_method, recurring,
-                             expected_amount, billing_mode, reminder_days, auto_renew, cancellation_url, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                             expected_amount, billing_mode, reminder_days, auto_renew, cancellation_url, notes, due_day)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         name, String(data.vendor || name).trim(), data.account_info || null,
         data.account_ref || accountRefFrom(data.account_info), data.category || null,
@@ -205,6 +223,7 @@ class AccountService {
         data.expected_amount === '' || data.expected_amount == null ? null : Number(data.expected_amount),
         data.billing_mode || 'fixed', data.reminder_days ?? 3, data.auto_renew ? 1 : 0,
         data.cancellation_url || null, data.notes || null,
+        data.due_day ?? (isValidDateStr(data.due_date) ? dayOfMonth(data.due_date) : null),
       ]
     );
     return this.getAccount(lastID);
@@ -278,6 +297,7 @@ class AccountService {
     else status = b.status === 'overdue' ? 'overdue' : 'pending';
     if (status !== b.status) {
       await dbRun(this.db, 'UPDATE bills SET status = ? WHERE id = ?', [status, id]);
+      if (b.calendar_event_id) await this._gcalUpdate({ ...b, status });
     }
     return { ...b, status };
   }
@@ -305,6 +325,108 @@ class AccountService {
     return this.getBill(lastID);
   }
 
+  // ─── Credit ────────────────────────────────────────────────────────────────
+
+  /**
+   * Move up to `amount` of payments from one bill to another (null means
+   * unapplied credit). Taking from a bill starts with its newest payments;
+   * applying credit starts with the oldest. A payment that only partly fits
+   * is split; the rows share `split_of`, so they still read and delete as one
+   * payment. Returns the amount moved.
+   */
+  async _movePaymentAmount(fromBillId, toBillId, amount, accountId) {
+    const rows = fromBillId == null
+      ? await dbAll(this.db, 'SELECT * FROM payments WHERE account_id = ? AND bill_id IS NULL ORDER BY paid_on ASC, id ASC', [accountId])
+      : await dbAll(this.db, 'SELECT * FROM payments WHERE bill_id = ? ORDER BY paid_on DESC, id DESC', [fromBillId]);
+    let left = round2(amount);
+    for (const p of rows) {
+      if (left <= EPSILON) break;
+      if (p.amount <= left + EPSILON) {
+        await dbRun(this.db, 'UPDATE payments SET bill_id = ? WHERE id = ?', [toBillId, p.id]);
+        left = round2(left - p.amount);
+      } else {
+        await dbRun(this.db, 'UPDATE payments SET amount = ? WHERE id = ?', [round2(p.amount - left), p.id]);
+        await dbRun(
+          this.db,
+          `INSERT INTO payments (account_id, bill_id, split_of, amount, paid_on, payment_method, confirmation, source, inbound_message_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [p.account_id, toBillId, p.split_of || p.id, left, p.paid_on, p.payment_method, p.confirmation,
+           p.source, p.inbound_message_id]
+        );
+        left = 0;
+      }
+    }
+    return round2(amount - left);
+  }
+
+  /**
+   * Keep credit consistent after anything changes amounts or payments: an
+   * overpaid bill gives the excess back as unapplied credit, and unapplied
+   * credit pays open bills oldest first, never more than each one owes.
+   * Rolled-over bills are left alone; their balance lives on their successor.
+   */
+  async _settleCredit(accountId) {
+    const touched = new Set();
+    const settled = await dbAll(
+      this.db,
+      `${BILL_SELECT} WHERE b.account_id = ? AND b.status IN (${OPEN_SQL}, 'paid') ORDER BY b.due_date, b.id`,
+      [accountId]
+    );
+    for (const b of settled.map(decorateBill)) {
+      const excess = round2(b.amount_paid - b.amount);
+      if (excess > EPSILON) {
+        await this._movePaymentAmount(b.id, null, excess, accountId);
+        touched.add(b.id);
+      }
+    }
+    for (const bill of await this._openBills(accountId)) {
+      const need = round2(bill.amount - bill.amount_paid);
+      if (need <= EPSILON) continue;
+      const moved = await this._movePaymentAmount(null, bill.id, need, accountId);
+      if (moved > EPSILON) touched.add(bill.id);
+      if (moved < need - EPSILON) break; // no credit left
+    }
+    for (const id of touched) await this._refreshBillStatus(id);
+  }
+
+  // ─── Rollover chains ───────────────────────────────────────────────────────
+
+  /**
+   * A rolled-over bill's balance was carried into its successor as a fixed
+   * amount. When that balance changes afterwards (a payment on it is deleted,
+   * its amount is corrected, it is deleted), push the difference along the
+   * chain to the open bill. A statement's total is the vendor's own number,
+   * so the walk stops before a statement cycle.
+   *
+   * Returns { head, statementBill, lastRolled }: the open (or paid) bill the
+   * walk reached, or the statement cycle it stopped at, and the last
+   * rolled-over bill before that.
+   */
+  async _propagateCarry(rolledBill, delta) {
+    let cur = rolledBill;
+    for (let i = 0; i < 1000 && cur && cur.superseded_by; i++) {
+      const next = await this.getBill(cur.superseded_by);
+      if (!next) break;
+      if (next.statement_id) return { head: null, statementBill: next, lastRolled: cur };
+      if (Math.abs(delta) > EPSILON) {
+        await dbRun(
+          this.db,
+          `UPDATE bills SET amount = MAX(0, ROUND(amount + ?, 2)),
+                            past_due_amount = MAX(0, ROUND(COALESCE(past_due_amount, 0) + ?, 2)) WHERE id = ?`,
+          [delta, delta, next.id]
+        );
+      }
+      if (next.status !== 'rolled_over') {
+        await this._refreshBillStatus(next.id);
+        return { head: next, statementBill: null, lastRolled: cur };
+      }
+      cur = next;
+    }
+    return { head: null, statementBill: null, lastRolled: cur };
+  }
+
+  // ─── Cycles ────────────────────────────────────────────────────────────────
+
   /**
    * Start a new cycle for an account, closing every open cycle into it (R1).
    *
@@ -315,19 +437,50 @@ class AccountService {
    * by the vendor yet, so they move onto the new cycle.
    */
   async _startCycle(account, fields, { carry = 'add', statementDate = null } = {}) {
-    const open = await this._openBills(account.id);
+    // A statement's total covers every open bill. Billarr's own rollover only
+    // moves cycles: an unpaid one-off fee stays a separate debt.
+    const open = await this._openBills(account.id, { cyclesOnly: !statementDate });
 
-    // A statement covers everything the vendor billed up to its date. A cycle
-    // that was settled only *after* that date was still unpaid in the
-    // vendor's total, so it is absorbed too and its late payments move over.
     if (statementDate) {
+      // A statement covers everything the vendor billed up to its date. A cycle
+      // that was settled only *after* that date was still unpaid in the
+      // vendor's total, so it is absorbed too and its late payments move over.
+      // Migrated payments carry estimated dates, so they never count as late.
       const settledLate = await dbAll(
         this.db,
         `${BILL_SELECT} WHERE b.account_id = ? AND b.status = 'paid' AND EXISTS (
-           SELECT 1 FROM payments p WHERE p.bill_id = b.id AND p.paid_on > ?)`,
+           SELECT 1 FROM payments p WHERE p.bill_id = b.id AND p.paid_on > ? AND p.source != 'migrated')`,
         [account.id, statementDate]
       );
       open.push(...settledLate.map(decorateBill));
+      open.sort((a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : a.id - b.id));
+
+      // Credit from payments made before the statement date is already netted
+      // into the vendor's total. Attach it to a bill the statement absorbs so
+      // it isn't taken off the new total a second time.
+      const reflected = await dbAll(
+        this.db,
+        'SELECT id FROM payments WHERE account_id = ? AND bill_id IS NULL AND paid_on <= ?',
+        [account.id, statementDate]
+      );
+      if (reflected.length) {
+        let anchor = open[open.length - 1];
+        if (!anchor) {
+          anchor = decorateBill(await dbGet(
+            this.db,
+            `${BILL_SELECT} WHERE b.account_id = ? AND b.status = 'paid' ORDER BY b.due_date DESC, b.id DESC LIMIT 1`,
+            [account.id]
+          ));
+          if (anchor) open.push(anchor);
+        }
+        if (anchor) {
+          await dbRun(
+            this.db,
+            `UPDATE payments SET bill_id = ? WHERE id IN (${reflected.map(() => '?').join(',')})`,
+            [anchor.id, ...reflected.map((r) => r.id)]
+          );
+        }
+      }
     }
 
     let carried = 0;
@@ -373,12 +526,6 @@ class AccountService {
       await this._gcalDelete(b);
     }
 
-    // Unapplied payments (credit) always land on the newest cycle.
-    await dbRun(
-      this.db,
-      'UPDATE payments SET bill_id = ? WHERE account_id = ? AND bill_id IS NULL',
-      [bill.id, account.id]
-    );
     if (statementDate && open.length) {
       // Include cycles those bills had already absorbed (chains of rollovers).
       const ids = new Set(open.map((b) => b.id));
@@ -393,10 +540,14 @@ class AccountService {
       }
       await dbRun(
         this.db,
-        `UPDATE payments SET bill_id = ? WHERE bill_id IN (${[...ids].map(() => '?').join(',')}) AND paid_on > ?`,
+        `UPDATE payments SET bill_id = ?
+         WHERE bill_id IN (${[...ids].map(() => '?').join(',')}) AND paid_on > ? AND source != 'migrated'`,
         [bill.id, ...ids, statementDate]
       );
     }
+
+    // Unapplied credit pays the new cycle, up to what it owes.
+    await this._settleCredit(account.id);
 
     const fresh = await this._refreshBillStatus(bill.id);
     await this._gcalCreate(fresh);
@@ -409,12 +560,12 @@ class AccountService {
   /**
    * Restore the R1 invariant for a recurring account after something reopened
    * an older cycle (e.g. a payment was deleted): older open cycles are rolled
-   * into the newest open one.
+   * into the newest open one. One-off bills are not cycles and stay open.
    */
   async _enforceSingleOpen(accountId) {
     const account = await this.getAccount(accountId);
     if (!account || account.recurring === 'none') return;
-    const open = await this._openBills(accountId);
+    const open = await this._openBills(accountId, { cyclesOnly: true });
     if (open.length < 2) return;
     const keep = open[open.length - 1];
     const older = open.slice(0, -1);
@@ -429,6 +580,18 @@ class AccountService {
       [round2(keep.amount + carried), round2((keep.past_due_amount || 0) + carried), keep.id]
     );
     await this._refreshBillStatus(keep.id);
+  }
+
+  /** Reconcile accounts after a bulk change (import, migration): R1 and credit. */
+  async _reconcileAccounts(accountIds) {
+    for (const id of new Set(accountIds)) {
+      await this._enforceSingleOpen(id);
+      await this._settleCredit(id);
+    }
+  }
+
+  reconcileAccounts(accountIds) {
+    return this.locked(() => this._reconcileAccounts(accountIds));
   }
 
   /**
@@ -447,13 +610,24 @@ class AccountService {
     if (!latest) return null;
     if (latest.on_hold) return null; // paused: no new cycles until resumed
 
+    // Month-based cycles keep the series' day (Jan 31 → Feb 28 → Mar 31).
+    const anchorDay = account.due_day || dayOfMonth(latest.due_date);
+    const step = (d) => nextDueDateStr(d, account.recurring, anchorDay);
+
     const isOpen = OPEN_STATUSES.includes(latest.status);
-    let nextDue = nextDueDateStr(latest.due_date, account.recurring);
+    let nextDue = step(latest.due_date);
     if (!nextDue) return null;
-    if (isOpen && addDaysStr(nextDue, -ROLLOVER_LEAD_DAYS) > today) return null;
+    // A cycle the user deleted stays deleted; the one after it opens on the
+    // normal schedule rather than straight away.
+    let skipped = false;
+    for (let i = 0; i < 1000 && account.skip_through && nextDue <= account.skip_through; i++) {
+      nextDue = step(nextDue);
+      skipped = true;
+    }
+    if ((isOpen || skipped) && addDaysStr(nextDue, -ROLLOVER_LEAD_DAYS) > today) return null;
 
     for (let i = 0; i < 520; i++) {
-      const following = nextDueDateStr(nextDue, account.recurring);
+      const following = step(nextDue);
       if (addDaysStr(following, -ROLLOVER_LEAD_DAYS) > today) break;
       nextDue = following;
     }
@@ -461,6 +635,8 @@ class AccountService {
     const base = account.expected_amount != null
       ? account.expected_amount
       : (latest.cycle_charges != null ? latest.cycle_charges : latest.amount - (latest.past_due_amount || 0));
+    // A $0 cycle would count as paid at once and open another one every hour.
+    if (!isOpen && round2(base) <= EPSILON) return null;
 
     return this._startCycle(account, {
       due_date: nextDue,
@@ -560,10 +736,19 @@ class AccountService {
     const rootId = row.split_of || row.id;
     const rows = await dbAll(this.db, 'SELECT * FROM payments WHERE id = ? OR split_of = ?', [rootId, rootId]);
     await dbRun(this.db, 'DELETE FROM payments WHERE id = ? OR split_of = ?', [rootId, rootId]);
-    for (const billId of new Set(rows.map((r) => r.bill_id).filter(Boolean))) {
-      await this._refreshBillStatus(billId);
+    const byBill = new Map();
+    for (const r of rows) {
+      if (r.bill_id) byBill.set(r.bill_id, round2((byBill.get(r.bill_id) || 0) + r.amount));
+    }
+    for (const [billId, amount] of byBill) {
+      const bill = await this.getBill(billId);
+      // A payment on a cycle that has since rolled over had lowered the balance
+      // carried forward; without it, that debt is back on the bill carrying it.
+      if (bill && bill.status === 'rolled_over') await this._propagateCarry(bill, amount);
+      else await this._refreshBillStatus(billId);
     }
     await this._enforceSingleOpen(row.account_id);
+    await this._settleCredit(row.account_id);
     return { changes: rows.length };
   }
 
@@ -590,6 +775,7 @@ class AccountService {
         name: data.vendor, vendor: data.vendor, account_info: data.account_info, category: data.category,
         payment_method: data.payment_method, recurring, expected_amount: Number(data.amount),
         reminder_days: data.reminder_days, auto_renew: data.auto_renew, cancellation_url: data.cancellation_url,
+        due_date: data.due_date,
       });
     }
 
@@ -625,14 +811,15 @@ class AccountService {
          fields.notes, recurring, fields.reminder_days, fields.auto_renew ? 1 : 0, fields.cancellation_url,
          fields.on_hold ? 1 : 0, latestOpen.id]
       );
+      await this._enforceSingleOpen(account.id);
+      await this._settleCredit(account.id);
       bill = await this._refreshBillStatus(latestOpen.id);
       await this._gcalUpdate(bill);
-      await this._enforceSingleOpen(account.id);
     } else if (open.length) {
       bill = await this._startCycle(account, fields, { carry: data.includes_past_due ? 'included' : 'add' });
     } else {
       bill = await this._insertBill(account, fields);
-      await dbRun(this.db, 'UPDATE payments SET bill_id = ? WHERE account_id = ? AND bill_id IS NULL', [bill.id, account.id]);
+      await this._settleCredit(account.id);
       bill = await this._refreshBillStatus(bill.id);
       await this._gcalCreate(bill);
     }
@@ -692,6 +879,8 @@ class AccountService {
    */
   async _updateBillFromForm(id, data, existing) {
     const recurring = data.recurring || existing.recurring || 'none';
+    const accountId = existing.account_id;
+    const latestBefore = accountId ? await this._latestCycle(accountId) : null;
     const { changes } = await dbRun(
       this.db,
       `UPDATE bills SET vendor = ?, amount = ?, due_date = ?, account_info = ?, payment_method = ?, category = ?,
@@ -709,13 +898,22 @@ class AccountService {
       ]
     );
 
-    // Cycle charges follow the amount minus whatever was carried in.
-    if (Number(data.amount) !== Number(existing.amount)) {
+    const delta = round2(round2(data.amount) - round2(existing.amount));
+    if (Math.abs(delta) > EPSILON) {
+      // Cycle charges follow the amount minus whatever was carried in.
       await dbRun(
         this.db,
         'UPDATE bills SET cycle_charges = MAX(0, amount - COALESCE(past_due_amount, 0)) WHERE id = ?',
         [id]
       );
+      // A corrected rolled-over cycle changes the balance it carried forward.
+      if (existing.status === 'rolled_over') await this._propagateCarry(existing, delta);
+    }
+
+    // Editing the account's newest cycle updates its defaults (amount,
+    // recurrence, ...) before anything below opens the next cycle from them.
+    if (latestBefore && String(latestBefore.id) === String(id)) {
+      await this._syncAccountFrom(accountId, await this.getBill(id));
     }
 
     let nextBillCreated = false;
@@ -734,9 +932,9 @@ class AccountService {
       }
     }
 
-    if (existing.account_id) {
-      await this._syncAccountFromLatest(existing.account_id);
-      await this._enforceSingleOpen(existing.account_id);
+    if (accountId) {
+      await this._enforceSingleOpen(accountId);
+      await this._settleCredit(accountId);
     }
     const updated = await this.getBill(id);
     if (updated && updated.status !== 'rolled_over') await this._gcalUpdate(updated);
@@ -747,23 +945,31 @@ class AccountService {
     return this.locked(() => this._updateBillFromForm(id, data, existing));
   }
 
-  /** Keep account defaults in step with the newest cycle the user edited. */
-  async _syncAccountFromLatest(accountId) {
+  /** Copy a cycle's details onto its account as the defaults for future cycles. */
+  async _syncAccountFrom(accountId, bill) {
     const account = await this.getAccount(accountId);
-    const latest = await this._latestCycle(accountId);
-    if (!account || !latest) return;
+    if (!account || !bill) return;
     const expected = account.billing_mode === 'fixed'
-      ? round2(latest.cycle_charges != null ? latest.cycle_charges : latest.amount - (latest.past_due_amount || 0))
+      ? round2(bill.cycle_charges != null ? bill.cycle_charges : bill.amount - (bill.past_due_amount || 0))
       : account.expected_amount;
+    // Keep the series' day of month unless this date only moved because the
+    // month is shorter (Feb 28 for a series due on the 31st).
+    const day = dayOfMonth(bill.due_date);
+    const dueDay = isMonthEnd(bill.due_date) && account.due_day > day ? account.due_day : day;
     await dbRun(
       this.db,
       `UPDATE accounts SET vendor = ?, category = ?, payment_method = ?, recurring = ?, reminder_days = ?,
-              auto_renew = ?, cancellation_url = ?, expected_amount = ?,
+              auto_renew = ?, cancellation_url = ?, expected_amount = ?, due_day = ?,
               name = CASE WHEN name = vendor THEN ? ELSE name END
        WHERE id = ?`,
-      [latest.vendor, latest.category, latest.payment_method, latest.recurring, latest.reminder_days,
-       latest.auto_renew ? 1 : 0, latest.cancellation_url, expected, latest.vendor, accountId]
+      [bill.vendor, bill.category, bill.payment_method, bill.recurring, bill.reminder_days,
+       bill.auto_renew ? 1 : 0, bill.cancellation_url, expected, dueDay || null, bill.vendor, accountId]
     );
+  }
+
+  /** Keep account defaults in step with the account's newest cycle. */
+  async _syncAccountFromLatest(accountId) {
+    return this._syncAccountFrom(accountId, await this._latestCycle(accountId));
   }
 
   /**
@@ -774,7 +980,23 @@ class AccountService {
   async _deleteBill(id) {
     const bill = await this.getBill(id);
     if (!bill) return { changes: 0 };
+    if (bill.status === 'rolled_over') return this._deleteRolledBill(bill);
     const absorbed = await dbAll(this.db, 'SELECT * FROM bills WHERE superseded_by = ? ORDER BY due_date, id', [id]);
+
+    // Deleting the newest cycle of a fixed-amount series means "no bill this
+    // cycle". Remember that, or the cycle job would open it again.
+    const account = bill.account_id ? await this.getAccount(bill.account_id) : null;
+    if (account && account.billing_mode === 'fixed' && account.recurring !== 'none'
+        && bill.recurring !== 'none' && !bill.statement_id) {
+      const latest = await this._latestCycle(account.id);
+      if (latest && latest.id === bill.id) {
+        await dbRun(
+          this.db,
+          'UPDATE accounts SET skip_through = ? WHERE id = ? AND (skip_through IS NULL OR skip_through < ?)',
+          [bill.due_date, account.id, bill.due_date]
+        );
+      }
+    }
 
     await dbRun(
       this.db,
@@ -795,7 +1017,52 @@ class AccountService {
       const fresh = await this._refreshBillStatus(b.id);
       await this._gcalCreate(fresh);
     }
-    if (bill.account_id) await this._enforceSingleOpen(bill.account_id);
+    if (bill.account_id) {
+      await this._enforceSingleOpen(bill.account_id);
+      await this._settleCredit(bill.account_id);
+    }
+    return { changes };
+  }
+
+  /**
+   * Delete a cycle that already rolled into a later one. Its own charges come
+   * off the chain, the cycles it had absorbed now roll into its successor
+   * (their balances are already counted there), and real payments on it stay
+   * on the account.
+   */
+  async _deleteRolledBill(bill) {
+    const own = round2(bill.cycle_charges != null ? bill.cycle_charges : bill.amount - (bill.past_due_amount || 0));
+    // What this cycle added to the balance carried forward, net of its payments.
+    const contributed = round2(own - bill.amount_paid);
+    const { head, lastRolled } = await this._propagateCarry(bill, -contributed);
+
+    const absorbed = await dbAll(this.db, 'SELECT id FROM bills WHERE superseded_by = ? ORDER BY due_date DESC, id DESC', [bill.id]);
+    await dbRun(this.db, 'UPDATE bills SET superseded_by = ? WHERE superseded_by = ?', [bill.superseded_by, bill.id]);
+
+    // Where its real payments go: the open bill when the walk reached one.
+    // Behind a statement they were already in the vendor's total, so they stay
+    // on a bill the statement absorbed.
+    let target = head ? head.id : null;
+    if (!head) {
+      if (lastRolled && lastRolled.id !== bill.id) target = lastRolled.id;
+      else if (absorbed.length) target = absorbed[0].id;
+      else {
+        const sibling = await dbGet(
+          this.db,
+          'SELECT id FROM bills WHERE superseded_by = ? AND id != ? ORDER BY due_date DESC, id DESC LIMIT 1',
+          [bill.superseded_by, bill.id]
+        );
+        target = sibling ? sibling.id : null;
+      }
+    }
+    await dbRun(
+      this.db,
+      `DELETE FROM payments WHERE bill_id = ? AND source IN (${AUTO_PAYMENT_SOURCES.map(() => '?').join(',')})`,
+      [bill.id, ...AUTO_PAYMENT_SOURCES]
+    );
+    await dbRun(this.db, 'UPDATE payments SET bill_id = ? WHERE bill_id = ?', [target, bill.id]);
+    const { changes } = await dbRun(this.db, 'DELETE FROM bills WHERE id = ?', [bill.id]);
+    if (bill.account_id) await this._settleCredit(bill.account_id);
     return { changes };
   }
 
@@ -807,4 +1074,5 @@ class AccountService {
 AccountService.HttpError = HttpError;
 AccountService.decorateBill = decorateBill;
 AccountService.round2 = round2;
+AccountService.REPLACED_BY_STATEMENT = REPLACED_BY_STATEMENT;
 module.exports = AccountService;

@@ -22,7 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bill statuses gain `partial` and `rolled_over`; rolled-over bills are hidden from the calendar and list by default
 - Reports: "billed" counts each bill's own charges (not carried balances), "paid" counts payments by the date they were made
 - `/api/backup` now returns `{ version: 2, bills, accounts, statements, payments }` instead of a bare bills array
-- Monthly recurrence clamps to month end (Jan 31 → Feb 28, not Mar 3)
+- Monthly recurrence clamps to month end and keeps the series' day (Jan 31 → Feb 28 → Mar 31, not Mar 3 or Mar 28)
+- Overpayments stay as credit until used, however many cycles they cover; credit from before a statement date isn't taken off that statement's total again
+- Deleting a payment or a bill that already rolled into a later one adjusts the balance that was carried forward; a deleted upcoming cycle isn't recreated by the cycle job
+- One-off bills for a vendor with a recurring account (an equipment fee, say) stay separate and don't change the series
+- Bill input and CSV import accept only `pending`, `paid` and `overdue`; `partial` and `rolled_over` are set by the ledger
 - Pause (`on_hold`) and snooze work per bill as before; a paused account opens no new cycles, and the Telegram bot treats rolled-over bills as settled and shows what is left to pay
 - Migrations are `012_accounts_statements_payments` and `013_backfill_accounts`, after `009`-`011` from 2.2.x
 

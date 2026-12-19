@@ -13,18 +13,25 @@ export const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /**
  * Advance a Date object by one recurring interval.
  * Returns the next Date, or null for 'none'.
+ *
+ * Month-based intervals land on `anchorDay` (default: the date's own day),
+ * clamped to the month's length: Jan 31 → Feb 28 → Mar 31 when the anchor is
+ * 31. Passing the series' anchor keeps a clamped date from drifting the
+ * whole series to the 28th.
  */
-export function advanceDate(date, recurring) {
-  const next = new Date(date);
-  switch (recurring) {
-    case 'weekly':    next.setDate(next.getDate() + 7);         break;
-    case 'monthly':   next.setMonth(next.getMonth() + 1);       break;
-    case 'quarterly': next.setMonth(next.getMonth() + 3);       break;
-    case 'annually':  next.setFullYear(next.getFullYear() + 1); break;
-    default: return null;
+export function advanceDate(date, recurring, anchorDay = date.getDate()) {
+  const months = { monthly: 1, quarterly: 3, annually: 12 }[recurring];
+  if (recurring === 'weekly') {
+    const next = new Date(date);
+    next.setDate(next.getDate() + 7);
+    return next;
   }
-  // Clamp month-end overflow: Jan 31 + 1 month is Feb 28/29, not Mar 3.
-  if (recurring !== 'weekly' && next.getDate() !== date.getDate()) next.setDate(0);
+  if (!months) return null;
+  const next = new Date(date);
+  next.setDate(1);
+  next.setMonth(next.getMonth() + months);
+  const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+  next.setDate(Math.min(anchorDay, lastDay));
   return next;
 }
 
@@ -32,9 +39,9 @@ export function advanceDate(date, recurring) {
  * Given a YYYY-MM-DD string and a recurring interval, return the next
  * due date as a YYYY-MM-DD string, or null for 'none'.
  */
-export function nextDueDateStr(dueDateStr, recurring) {
+export function nextDueDateStr(dueDateStr, recurring, anchorDay) {
   const d = new Date(dueDateStr + 'T12:00:00');
-  const next = advanceDate(d, recurring);
+  const next = advanceDate(d, recurring, anchorDay || d.getDate());
   if (!next) return null;
   return next.toISOString().split('T')[0];
 }
