@@ -63,7 +63,7 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
     return (
       <div className="modal-overlay" onClick={onClose}>
         <div className="modal-content account-detail" onClick={(e) => e.stopPropagation()}>
-          <div className="modal-header"><h2>Account</h2><button className="close-btn" onClick={onClose}>×</button></div>
+          <div className="modal-header"><h2>Account</h2><button className="close-btn" onClick={onClose} aria-label="Close">×</button></div>
           <div className="account-detail-body">{error || 'Loading…'}</div>
         </div>
       </div>
@@ -81,7 +81,7 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
             {account.name}
             {account.account_ref && <span className="acct-ref"> ••{account.account_ref}</span>}
           </h2>
-          <button className="close-btn" onClick={onClose}>×</button>
+          <button className="close-btn" onClick={onClose} aria-label="Close">×</button>
         </div>
 
         <div className="account-detail-body">
@@ -189,6 +189,7 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
                         <button
                           className="tl-delete"
                           title="Delete statement"
+                          aria-label={`Delete statement from ${shortDate(item.statement_date)}`}
                           onClick={() => window.confirm('Delete this statement? The bill it created is removed and the previous bill reopens.')
                             && run(() => post(`/api/statements/${item.id}`, null, 'DELETE'))}
                         >×</button>
@@ -210,6 +211,7 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
                     <button
                       className="tl-delete"
                       title="Delete payment"
+                      aria-label={`Delete ${fmt(item.amount)} payment from ${shortDate(item.paid_on)}`}
                       onClick={() => window.confirm('Delete this payment?') && run(() => post(`/api/payments/${item.id}`, null, 'DELETE'))}
                     >×</button>
                   </li>
