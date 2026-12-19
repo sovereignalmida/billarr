@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../utils/apiFetch';
+import { fmt, formatDueDate } from '../utils/dates';
+import { accountKey } from '../utils/ledger';
 import './BillForm.css';
+
+const daysApart = (a, b) => Math.abs(Math.round((Date.parse(a) - Date.parse(b)) / 86400000));
+const shortDate = (d) => formatDueDate(d, { weekday: undefined, month: 'short' });
 
 const BillForm = ({ bill, onSave, onCancel }) => {
   const [formData, setFormData] = useState({
@@ -27,6 +32,9 @@ const BillForm = ({ bill, onSave, onCancel }) => {
   const [newPaymentMethodName, setNewPaymentMethodName] = useState('');
 
   const [vendors, setVendors] = useState([]);
+  const [accounts, setAccounts] = useState([]);
+  const [cycleMode, setCycleMode] = useState(null); // null = automatic
+  const [includesPastDue, setIncludesPastDue] = useState(false);
 
   useEffect(() => {
     if (bill) {
@@ -76,7 +84,22 @@ const BillForm = ({ bill, onSave, onCancel }) => {
     apiFetch('/api/vendors')
       .then(setVendors)
       .catch(() => setVendors([]));
+
+    apiFetch('/api/accounts')
+      .then(setAccounts)
+      .catch(() => setAccounts([]));
   }, []);
+
+  // New bill for an account that already has an unpaid bill: ask how they relate.
+  const matchedAccount = !bill && formData.recurring !== 'none'
+    ? accounts.find((a) => accountKey(a.vendor, a.account_info) === accountKey(formData.vendor, formData.account_info)
+        && a.recurring !== 'none' && a.open_bills.length > 0)
+    : null;
+  const openBill = matchedAccount ? matchedAccount.open_bills[matchedAccount.open_bills.length - 1] : null;
+  const autoMode = openBill && formData.due_date && daysApart(openBill.due_date, formData.due_date) <= 10 ? 'replace' : 'new';
+  const effectiveMode = cycleMode || autoMode;
+  const unpaid = matchedAccount ? matchedAccount.open_bills.reduce((s, b) => s + b.balance, 0) : 0;
+  const carriedPastDue = openBill ? Number(openBill.past_due_amount || 0) : 0;
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -127,7 +150,11 @@ const BillForm = ({ bill, onSave, onCancel }) => {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    onSave(formData);
+    if (matchedAccount) {
+      onSave({ ...formData, account_id: matchedAccount.id, cycle_mode: effectiveMode, includes_past_due: includesPastDue });
+    } else {
+      onSave(formData);
+    }
   };
 
   return (
@@ -250,6 +277,30 @@ const BillForm = ({ bill, onSave, onCancel }) => {
             </div>
           </div>
 
+          {matchedAccount && (
+            <div className="cycle-notice">
+              <p>
+                <strong>{matchedAccount.name}</strong> already has an open bill:{' '}
+                {fmt(openBill.balance)} due {shortDate(openBill.due_date)}
+                {unpaid > 0 && openBill.balance !== unpaid && ` (${fmt(unpaid)} unpaid in total)`}.
+              </p>
+              <label className="checkbox-label">
+                <input type="radio" name="cycle_mode" checked={effectiveMode === 'replace'} onChange={() => setCycleMode('replace')} />
+                Same bill: update it with this amount and date
+              </label>
+              <label className="checkbox-label">
+                <input type="radio" name="cycle_mode" checked={effectiveMode === 'new'} onChange={() => setCycleMode('new')} />
+                Next bill: carry the unpaid {fmt(unpaid)} into it
+              </label>
+              {(effectiveMode === 'new' || carriedPastDue > 0) && (
+                <label className="checkbox-label">
+                  <input type="checkbox" checked={includesPastDue} onChange={(e) => setIncludesPastDue(e.target.checked)} />
+                  The amount I entered already includes the {fmt(effectiveMode === 'new' ? unpaid : carriedPastDue)} past due
+                </label>
+              )}
+            </div>
+          )}
+
           <div className="form-group">
             <label>Account Info</label>
             <input
@@ -280,6 +331,8 @@ const BillForm = ({ bill, onSave, onCancel }) => {
                 <option value="pending">Pending</option>
                 <option value="paid">Paid</option>
                 <option value="overdue">Overdue</option>
+                {formData.status === 'partial' && <option value="partial">Partly paid</option>}
+                {formData.status === 'rolled_over' && <option value="rolled_over">Rolled over</option>}
               </select>
             </div>
           </div>

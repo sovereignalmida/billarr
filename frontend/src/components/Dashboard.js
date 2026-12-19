@@ -7,7 +7,8 @@ const MONTH_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct'
 
 function MonthlyBar({ month, total, paid, maxTotal }) {
   const pct = maxTotal > 0 ? (total / maxTotal) * 100 : 0;
-  const paidPct = total > 0 ? (paid / total) * 100 : 0;
+  // Paid is cash paid that month, which can exceed what was billed (catching up).
+  const paidPct = total > 0 ? Math.min(100, (paid / total) * 100) : 0;
   const label = month ? MONTH_SHORT[parseInt(month.split('-')[1], 10) - 1] : '';
   return (
     <div className="monthly-bar-item">
@@ -45,7 +46,7 @@ function recurringLabel(r) {
   }
 }
 
-const Dashboard = ({ onAuthError }) => {
+const Dashboard = ({ onAuthError, refreshKey }) => {
   const [summary, setSummary] = useState(null);
   const [trends, setTrends] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -69,13 +70,13 @@ const Dashboard = ({ onAuthError }) => {
     }
   }, [onAuthError]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, refreshKey]);
 
   if (loading) return <div className="dashboard-loading">Loading dashboard…</div>;
   if (error)   return <div className="dashboard-error">{error}</div>;
   if (!summary || !trends) return null;
 
-  const { thisMonth, upcoming7, upcoming30, categoryBreakdown, overdueCount } = summary;
+  const { thisMonth, upcoming7, upcoming30, categoryBreakdown, overdueCount, pastDue } = summary;
   const { monthlyTotals, priceChanges, subscriptions } = trends;
 
   // Last 6 months of trend data
@@ -97,7 +98,7 @@ const Dashboard = ({ onAuthError }) => {
         <h2 className="dash-section-title">This Month</h2>
         <div className="summary-cards">
           <div className="summary-card">
-            <div className="sc-label">Total Due</div>
+            <div className="sc-label">Billed</div>
             <div className="sc-value">{fmt(thisMonth.total)}</div>
             <div className="sc-sub">{thisMonth.bill_count} bill{thisMonth.bill_count !== 1 ? 's' : ''}</div>
           </div>
@@ -106,7 +107,7 @@ const Dashboard = ({ onAuthError }) => {
             <div className="sc-value">{fmt(thisMonth.paid)}</div>
             <div className="sc-sub">
               {thisMonth.total > 0
-                ? `${Math.round((thisMonth.paid / thisMonth.total) * 100)}%`
+                ? `${Math.min(100, Math.round((thisMonth.paid / thisMonth.total) * 100))}% of billed`
                 : '—'}
             </div>
           </div>
@@ -119,6 +120,17 @@ const Dashboard = ({ onAuthError }) => {
             <div className="sc-value">{overdueCount}</div>
             <div className="sc-sub">bill{overdueCount !== 1 ? 's' : ''}</div>
           </div>
+          {pastDue && (
+            <div className={`summary-card ${pastDue.total > 0 ? 'sc-overdue' : ''}`}>
+              <div className="sc-label">Past Due</div>
+              <div className="sc-value">{fmt(pastDue.total)}</div>
+              <div className="sc-sub">
+                {pastDue.account_count > 0
+                  ? `carried on ${pastDue.account_count} account${pastDue.account_count !== 1 ? 's' : ''}`
+                  : 'all caught up'}
+              </div>
+            </div>
+          )}
           <div className="summary-card">
             <div className="sc-label">Due in 7 Days</div>
             <div className="sc-value">{fmt(upcoming7.total)}</div>
@@ -142,8 +154,8 @@ const Dashboard = ({ onAuthError }) => {
             ))}
           </div>
           <div className="monthly-legend">
-            <span className="legend-paid">Paid</span>
-            <span className="legend-pending">Pending</span>
+            <span className="legend-paid">Paid that month</span>
+            <span className="legend-pending">Billed</span>
           </div>
         </section>
       )}

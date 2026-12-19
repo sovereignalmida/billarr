@@ -6,6 +6,8 @@ const rateLimit = require('express-rate-limit');
 const NotificationService = require('./notificationService');
 const GoogleCalendarService = require('./googleCalendarService');
 const BillService = require('./services/billService');
+const AccountService = require('./services/accountService');
+const StatementService = require('./services/statementService');
 const AuthService = require('./services/authService');
 const CategoryService = require('./services/categoryService');
 const PaymentMethodService = require('./services/paymentMethodService');
@@ -90,13 +92,23 @@ app.use('/api', (req, res, next) => {
 // ─── Services (initialised in main(), used by routes) ─────────────────────────
 
 let billService;
+let accountService;
+let statementService;
 let authService;
 let categoryService;
 let paymentMethodService;
 let reportService;
 let notificationService;
+let cycleInterval;
 let requireAuth = (req, res, next) => next(); // overwritten in main()
 let requireAdmin = (req, res, next) => next(); // overwritten in main()
+
+/** Ledger services throw errors carrying an HTTP status; anything else is a 500. */
+function sendError(res, err) {
+  const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
+  if (status === 500) console.error(err);
+  res.status(status).json({ error: err.message });
+}
 
 // ─── API Routes ───────────────────────────────────────────────────────────────
 
@@ -230,11 +242,22 @@ app.get('/api/bills/export', (req, res, next) => requireAdmin(req, res, next), a
 
 app.get('/api/bills/:id', async (req, res) => {
   try {
-    const bill = await billService.getById(req.params.id);
+    const bill = await billService.getDetail(req.params.id);
     if (!bill) return res.status(404).json({ error: 'Bill not found' });
     res.json(bill);
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Record a payment for the bill's remaining balance ("mark paid").
+app.post('/api/bills/:id/pay', async (req, res) => {
+  try {
+    const { paid_on, payment_method } = req.body || {};
+    const result = await billService.markPaid(req.params.id, { paid_on, payment_method });
+    res.json({ message: 'Bill paid', ...result });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
@@ -245,7 +268,7 @@ app.post('/api/bills', async (req, res) => {
     const result = await billService.create(req.body);
     res.json({ ...result, message: 'Bill created successfully' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendError(res, err);
   }
 });
 
@@ -258,7 +281,7 @@ app.put('/api/bills/:id', async (req, res) => {
     const result = await billService.update(req.params.id, req.body, existing);
     res.json({ message: 'Bill updated successfully', ...result });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendError(res, err);
   }
 });
 
@@ -295,15 +318,138 @@ app.post('/api/bills/import', (req, res, next) => requireAdmin(req, res, next), 
   }
 });
 
+// Accounts ────────────────────────────────────────────────────────────────────
+
+app.get('/api/accounts', async (req, res) => {
+  try {
+    res.json(await accountService.list({ includeArchived: req.query.archived === '1' }));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/api/accounts', async (req, res) => {
+  const errors = accountService.validateAccount(req.body || {});
+  if (errors.length > 0) return res.status(400).json({ errors });
+  try {
+    res.json(await accountService.createAccount(req.body));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.get('/api/accounts/:id', async (req, res) => {
+  try {
+    const account = await accountService.detail(req.params.id);
+    if (!account) return res.status(404).json({ error: 'Account not found' });
+    res.json(account);
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.put('/api/accounts/:id', async (req, res) => {
+  const errors = accountService.validateAccount(req.body || {}, { partial: true });
+  if (errors.length > 0) return res.status(400).json({ errors });
+  try {
+    res.json(await accountService.updateAccount(req.params.id, req.body));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// Archive (soft delete) — history is kept.
+app.delete('/api/accounts/:id', async (req, res) => {
+  try {
+    res.json({ message: 'Account archived', ...(await accountService.archiveAccount(req.params.id, true)) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/api/accounts/:id/unarchive', async (req, res) => {
+  try {
+    res.json({ message: 'Account restored', ...(await accountService.archiveAccount(req.params.id, false)) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// Statements ──────────────────────────────────────────────────────────────────
+
+app.post('/api/accounts/:id/statements', async (req, res) => {
+  const errors = statementService.validate(req.body || {});
+  if (errors.length > 0) return res.status(400).json({ errors });
+  try {
+    res.json({ message: 'Statement recorded', ...(await statementService.record(req.params.id, req.body)) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.put('/api/statements/:id', async (req, res) => {
+  try {
+    res.json({ message: 'Statement updated', ...(await statementService.update(req.params.id, req.body || {})) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.delete('/api/statements/:id', (req, res, next) => requireAdmin(req, res, next), async (req, res) => {
+  try {
+    res.json({ message: 'Statement deleted', ...(await statementService.delete(req.params.id)) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// Payments ────────────────────────────────────────────────────────────────────
+
+app.post('/api/accounts/:id/payments', async (req, res) => {
+  const errors = accountService.validatePayment(req.body || {});
+  if (errors.length > 0) return res.status(400).json({ errors });
+  try {
+    const { amount, paid_on, payment_method, confirmation, bill_id } = req.body;
+    const result = await accountService.recordPayment(req.params.id, {
+      amount: Number(amount), paid_on, payment_method, confirmation, bill_id, source: 'manual',
+    });
+    res.json({ message: 'Payment recorded', ...result });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.delete('/api/payments/:id', async (req, res) => {
+  try {
+    res.json({ message: 'Payment deleted', ...(await accountService.deletePayment(req.params.id)) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// Run the billing-cycle job now instead of waiting for the hourly tick.
+app.post('/api/cycles/run', (req, res, next) => requireAdmin(req, res, next), async (req, res) => {
+  try {
+    res.json(await accountService.runCycleJob());
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
 // Backup / misc ───────────────────────────────────────────────────────────────
 
 app.get('/api/backup', (req, res, next) => requireAdmin(req, res, next), async (req, res) => {
   try {
-    const rows = await dbAll(db, 'SELECT * FROM bills');
+    const [bills, accounts, statements, payments] = await Promise.all([
+      dbAll(db, 'SELECT * FROM bills'),
+      dbAll(db, 'SELECT * FROM accounts'),
+      dbAll(db, 'SELECT * FROM statements'),
+      dbAll(db, 'SELECT * FROM payments'),
+    ]);
     const ts = new Date().toISOString().replace(/[:.]/g, '-');
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', `attachment; filename="billarr-backup-${ts}.json"`);
-    res.send(JSON.stringify(rows, null, 2));
+    res.send(JSON.stringify({ version: 2, exported_at: new Date().toISOString(), bills, accounts, statements, payments }, null, 2));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -311,7 +457,10 @@ app.get('/api/backup', (req, res, next) => requireAdmin(req, res, next), async (
 
 app.get('/api/vendors', async (req, res) => {
   try {
-    const rows = await dbAll(db, 'SELECT DISTINCT vendor FROM bills ORDER BY vendor ASC');
+    const rows = await dbAll(
+      db,
+      `SELECT vendor FROM bills UNION SELECT vendor FROM accounts WHERE archived = 0 ORDER BY vendor ASC`
+    );
     res.json(rows.map(r => r.vendor));
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -428,12 +577,19 @@ async function main() {
   await googleCalendarService.initialize().catch(() => {
     console.log('ℹ️  Google Calendar will remain disabled');
   });
-  billService         = new BillService(db, googleCalendarService);
+  accountService      = new AccountService(db, googleCalendarService);
+  statementService    = new StatementService(db, accountService);
+  billService         = new BillService(db, accountService);
   categoryService     = new CategoryService(db);
   paymentMethodService = new PaymentMethodService(db);
   reportService       = new ReportService(db);
   notificationService = new NotificationService(db);
   notificationService.start();
+
+  // Open new billing cycles for fixed-amount recurring accounts (spec R3).
+  const runCycles = () => accountService.runCycleJob().catch((err) => console.error('❌ Cycle job failed:', err));
+  await runCycles();
+  cycleInterval = setInterval(runCycles, 60 * 60 * 1000);
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`⚓ Billarr API running on port ${PORT}`);
@@ -455,6 +611,7 @@ main().catch((err) => {
 // Graceful shutdown
 process.on('SIGTERM', () => {
   if (notificationService) notificationService.stop();
+  if (cycleInterval) clearInterval(cycleInterval);
   db.close(() => {
     console.log('Database connection closed');
     process.exit(0);

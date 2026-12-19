@@ -96,6 +96,76 @@ const MIGRATIONS = [
       `ALTER TABLE bills ADD COLUMN auto_renew INTEGER DEFAULT 0`,
       `ALTER TABLE bills ADD COLUMN cancellation_url TEXT`
     ]
+  },
+  {
+    // Accounts / statements / payments ledger. See docs/specs/accounts-and-email-ingest.md
+    name: '009_accounts_statements_payments',
+    sql: [
+      `CREATE TABLE IF NOT EXISTS accounts (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        name             TEXT NOT NULL,
+        vendor           TEXT NOT NULL,
+        account_info     TEXT,
+        account_ref      TEXT,
+        category         TEXT,
+        payment_method   TEXT,
+        recurring        TEXT NOT NULL DEFAULT 'monthly',
+        expected_amount  REAL,
+        billing_mode     TEXT NOT NULL DEFAULT 'fixed',
+        reminder_days    INTEGER NOT NULL DEFAULT 3,
+        auto_renew       INTEGER DEFAULT 0,
+        cancellation_url TEXT,
+        notes            TEXT,
+        archived         INTEGER NOT NULL DEFAULT 0,
+        created_at       DATETIME DEFAULT CURRENT_TIMESTAMP
+      )`,
+      `CREATE TABLE IF NOT EXISTS statements (
+        id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id         INTEGER NOT NULL REFERENCES accounts(id),
+        statement_date     TEXT NOT NULL,
+        due_date           TEXT NOT NULL,
+        previous_balance   REAL,
+        payments_received  REAL,
+        past_due_amount    REAL,
+        new_charges        REAL,
+        fees               REAL,
+        total_due          REAL NOT NULL,
+        minimum_due        REAL,
+        source             TEXT NOT NULL DEFAULT 'manual',
+        inbound_message_id INTEGER,
+        notes              TEXT,
+        created_at         DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (account_id, statement_date)
+      )`,
+      `CREATE TABLE IF NOT EXISTS payments (
+        id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id         INTEGER NOT NULL REFERENCES accounts(id),
+        bill_id            INTEGER REFERENCES bills(id),
+        split_of           INTEGER REFERENCES payments(id),
+        amount             REAL NOT NULL CHECK (amount > 0),
+        paid_on            TEXT NOT NULL,
+        payment_method     TEXT,
+        confirmation       TEXT,
+        source             TEXT NOT NULL DEFAULT 'manual',
+        inbound_message_id INTEGER,
+        created_at         DATETIME DEFAULT CURRENT_TIMESTAMP
+      )`,
+      `ALTER TABLE bills ADD COLUMN account_id INTEGER REFERENCES accounts(id)`,
+      `ALTER TABLE bills ADD COLUMN statement_id INTEGER REFERENCES statements(id)`,
+      `ALTER TABLE bills ADD COLUMN past_due_amount REAL DEFAULT 0`,
+      `ALTER TABLE bills ADD COLUMN cycle_charges REAL`,
+      `ALTER TABLE bills ADD COLUMN superseded_by INTEGER REFERENCES bills(id)`,
+      `CREATE INDEX IF NOT EXISTS idx_bills_account ON bills(account_id, status)`,
+      `CREATE INDEX IF NOT EXISTS idx_payments_account ON payments(account_id, paid_on)`,
+      `CREATE INDEX IF NOT EXISTS idx_payments_bill ON payments(bill_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_statements_account ON statements(account_id, statement_date)`
+    ]
+  },
+  {
+    // Turn existing bill rows into accounts + payments and collapse unpaid pile-ups.
+    name: '010_backfill_accounts',
+    sql: [],
+    run: (db) => require('./accountBackfill').backfillAccounts(db, { log: console.log })
   }
 ];
 
@@ -111,6 +181,22 @@ function backupBills(db, dataDir) {
       });
     });
   });
+}
+
+function exec(db, sql) {
+  return new Promise((resolve, reject) => db.exec(sql, (err) => (err ? reject(err) : resolve())));
+}
+
+/** Run an async data migration atomically. Only safe at startup (no concurrent queries). */
+async function runInTransaction(db, fn) {
+  await exec(db, 'BEGIN');
+  try {
+    await fn();
+    await exec(db, 'COMMIT');
+  } catch (err) {
+    await exec(db, 'ROLLBACK').catch(() => {});
+    throw err;
+  }
 }
 
 async function runMigrations(db, dbPath) {
@@ -159,6 +245,14 @@ async function runMigrations(db, dbPath) {
         });
       });
       if (failed) break;
+    }
+    if (!failed && migration.run) {
+      try {
+        await runInTransaction(db, () => migration.run(db));
+      } catch (err) {
+        console.error(`  ❌ Failed in ${migration.name}: ${err.message}`);
+        failed = true;
+      }
     }
     if (failed) {
       console.error(`  Skipping migration record for ${migration.name} — will retry on next start`);

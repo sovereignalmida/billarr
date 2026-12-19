@@ -1,7 +1,7 @@
 /**
  * ReportService — aggregated spend summaries, trend data, and subscription views.
  *
- * All queries operate on the bills + bill_amount_history tables.
+ * Queries read bills (cycles), payments, accounts and bill_amount_history.
  * Returns plain objects/arrays safe to JSON-serialise directly.
  */
 
@@ -18,6 +18,22 @@ function monthlyEquivalent(amount, recurring) {
   }
 }
 
+// Charges that belong to a cycle itself (excludes balances carried in from
+// earlier cycles), so rolled-over amounts are never counted twice.
+const CHARGES = `COALESCE(b.cycle_charges, b.amount - COALESCE(b.past_due_amount, 0))`;
+const BALANCE = `(b.amount - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0))`;
+const OPEN = `b.status IN ('pending', 'overdue', 'partial')`;
+
+/** Round money fields to cents so float noise never reaches the UI. */
+function cents(row) {
+  if (!row) return row;
+  const out = { ...row };
+  for (const k of ['total', 'paid', 'pending', 'amount', 'monthly_equivalent']) {
+    if (typeof out[k] === 'number') out[k] = Math.round(out[k] * 100) / 100;
+  }
+  return out;
+}
+
 class ReportService {
   constructor(db) {
     this.db = db;
@@ -25,83 +41,87 @@ class ReportService {
 
   // ─── Summary ───────────────────────────────────────────────────────────────
   // Snapshot of the current state: this month, this year, upcoming.
+  // total   = charges billed for cycles due in the period
+  // paid    = payments made in the period (cash basis)
+  // pending = what is still owed on open cycles due in the period
 
   async getSummary() {
-    const [thisMonth, thisYear, upcoming7, upcoming30, categoryBreakdown, overdueCount] =
+    const [thisMonth, thisYear, upcoming7, upcoming30, categoryBreakdown, overdueCount, pastDue] =
       await Promise.all([
-        this._monthTotals("strftime('%Y-%m', 'now')"),
-        this._yearTotals("strftime('%Y', 'now')"),
+        this._periodTotals('%Y-%m', "strftime('%Y-%m', 'now', 'localtime')"),
+        this._periodTotals('%Y', "strftime('%Y', 'now', 'localtime')"),
         this._upcomingTotals(7),
         this._upcomingTotals(30),
         this._categoryBreakdown(),
         this._overdueCount(),
+        this._pastDue(),
       ]);
 
-    return { thisMonth, thisYear, upcoming7, upcoming30, categoryBreakdown, overdueCount };
+    return {
+      thisMonth: cents(thisMonth), thisYear: cents(thisYear), upcoming7: cents(upcoming7), upcoming30: cents(upcoming30),
+      categoryBreakdown: categoryBreakdown.map(cents), overdueCount, pastDue: cents(pastDue),
+    };
   }
 
-  async _monthTotals(monthExpr) {
-    const row = await dbGet(
+  async _periodTotals(fmt, periodExpr) {
+    const billed = await dbGet(
       this.db,
       `SELECT
-        COALESCE(SUM(amount), 0)                                          AS total,
-        COALESCE(SUM(CASE WHEN status = 'paid'    THEN amount ELSE 0 END), 0) AS paid,
-        COALESCE(SUM(CASE WHEN status != 'paid'   THEN amount ELSE 0 END), 0) AS pending,
-        COUNT(*)                                                          AS bill_count
-       FROM bills
-       WHERE strftime('%Y-%m', due_date) = ${monthExpr}`
+        COALESCE(SUM(${CHARGES}), 0)                                         AS total,
+        COALESCE(SUM(CASE WHEN ${OPEN} THEN ${BALANCE} ELSE 0 END), 0)       AS pending,
+        COALESCE(SUM(CASE WHEN b.status != 'rolled_over' THEN 1 ELSE 0 END), 0) AS bill_count
+       FROM bills b
+       WHERE strftime('${fmt}', b.due_date) = ${periodExpr}`
     );
-    return row;
-  }
-
-  async _yearTotals(yearExpr) {
-    const row = await dbGet(
+    const paid = await dbGet(
       this.db,
-      `SELECT
-        COALESCE(SUM(amount), 0)                                          AS total,
-        COALESCE(SUM(CASE WHEN status = 'paid'  THEN amount ELSE 0 END), 0) AS paid,
-        COALESCE(SUM(CASE WHEN status != 'paid' THEN amount ELSE 0 END), 0) AS pending,
-        COUNT(*)                                                          AS bill_count
-       FROM bills
-       WHERE strftime('%Y', due_date) = ${yearExpr}`
+      `SELECT COALESCE(SUM(amount), 0) AS paid FROM payments WHERE strftime('${fmt}', paid_on) = ${periodExpr}`
     );
-    return row;
+    return { ...billed, paid: paid.paid };
   }
 
   async _upcomingTotals(days) {
-    const row = await dbGet(
+    return dbGet(
       this.db,
       `SELECT
-        COALESCE(SUM(amount), 0) AS total,
-        COUNT(*)                  AS bill_count
-       FROM bills
-       WHERE due_date BETWEEN date('now') AND date('now', '+${days} days')
-         AND status != 'paid'`
+        COALESCE(SUM(${BALANCE}), 0) AS total,
+        COUNT(*)                     AS bill_count
+       FROM bills b
+       WHERE b.due_date BETWEEN date('now', 'localtime') AND date('now', 'localtime', '+${days} days')
+         AND ${OPEN}`
     );
-    return row;
   }
 
   async _overdueCount() {
     const row = await dbGet(
       this.db,
-      `SELECT COUNT(*) AS count
-       FROM bills
-       WHERE status = 'overdue'
-          OR (status = 'pending' AND due_date < date('now'))`
+      `SELECT COUNT(*) AS count FROM bills b
+       WHERE ${OPEN} AND b.due_date < date('now', 'localtime')`
     );
     return row ? row.count : 0;
+  }
+
+  /** Balances carried forward from missed cycles, across all open bills. */
+  async _pastDue() {
+    return dbGet(
+      this.db,
+      `SELECT COALESCE(SUM(b.past_due_amount), 0)                         AS total,
+              COUNT(DISTINCT CASE WHEN b.past_due_amount > 0 THEN b.account_id END) AS account_count
+       FROM bills b WHERE ${OPEN}`
+    );
   }
 
   async _categoryBreakdown() {
     return dbAll(
       this.db,
       `SELECT
-        COALESCE(category, 'uncategorized') AS category,
-        COALESCE(SUM(amount), 0)            AS total,
-        COUNT(*)                            AS bill_count
-       FROM bills
-       WHERE strftime('%Y-%m', due_date) = strftime('%Y-%m', 'now')
-       GROUP BY COALESCE(category, 'uncategorized')
+        COALESCE(b.category, 'uncategorized') AS category,
+        COALESCE(SUM(${CHARGES}), 0)          AS total,
+        COUNT(*)                              AS bill_count
+       FROM bills b
+       WHERE strftime('%Y-%m', b.due_date) = strftime('%Y-%m', 'now', 'localtime')
+       GROUP BY COALESCE(b.category, 'uncategorized')
+       HAVING total > 0
        ORDER BY total DESC`
     );
   }
@@ -116,23 +136,41 @@ class ReportService {
       this._subscriptions(),
     ]);
 
-    return { monthlyTotals, priceChanges, subscriptions };
+    return { monthlyTotals: monthlyTotals.map(cents), priceChanges, subscriptions: subscriptions.map(cents) };
   }
 
+  /** Billed (by due month) vs paid (by payment month) for the last 12 months. */
   async _monthlyTotals12() {
-    return dbAll(
-      this.db,
-      `SELECT
-        substr(due_date, 1, 7)                                            AS month,
-        COALESCE(SUM(amount), 0)                                          AS total,
-        COALESCE(SUM(CASE WHEN status = 'paid'  THEN amount ELSE 0 END), 0) AS paid,
-        COALESCE(SUM(CASE WHEN status != 'paid' THEN amount ELSE 0 END), 0) AS pending,
-        COUNT(*)                                                          AS bill_count
-       FROM bills
-       WHERE due_date >= date('now', '-11 months', 'start of month')
-       GROUP BY substr(due_date, 1, 7)
-       ORDER BY month ASC`
-    );
+    const [billed, paid] = await Promise.all([
+      dbAll(
+        this.db,
+        `SELECT
+          substr(b.due_date, 1, 7)                                       AS month,
+          COALESCE(SUM(${CHARGES}), 0)                                   AS total,
+          COALESCE(SUM(CASE WHEN ${OPEN} THEN ${BALANCE} ELSE 0 END), 0) AS pending,
+          SUM(CASE WHEN b.status != 'rolled_over' THEN 1 ELSE 0 END)     AS bill_count
+         FROM bills b
+         WHERE b.due_date >= date('now', 'localtime', '-11 months', 'start of month')
+           AND b.due_date <  date('now', 'localtime', '+1 month', 'start of month')
+         GROUP BY substr(b.due_date, 1, 7)`
+      ),
+      dbAll(
+        this.db,
+        `SELECT substr(paid_on, 1, 7) AS month, COALESCE(SUM(amount), 0) AS paid
+         FROM payments
+         WHERE paid_on >= date('now', 'localtime', '-11 months', 'start of month')
+         GROUP BY substr(paid_on, 1, 7)`
+      ),
+    ]);
+
+    const months = new Map();
+    for (const r of billed) months.set(r.month, { month: r.month, total: r.total, pending: r.pending, bill_count: r.bill_count, paid: 0 });
+    for (const r of paid) {
+      const m = months.get(r.month) || { month: r.month, total: 0, pending: 0, bill_count: 0, paid: 0 };
+      m.paid = r.paid;
+      months.set(r.month, m);
+    }
+    return [...months.values()].sort((a, b) => a.month.localeCompare(b.month));
   }
 
   async _recentPriceChanges() {
@@ -152,19 +190,25 @@ class ReportService {
     );
   }
 
+  /** One row per recurring account (not per bill row). */
   async _subscriptions() {
     const rows = await dbAll(
       this.db,
-      `SELECT id, vendor, amount, due_date, category, payment_method,
-              recurring, status, auto_renew, cancellation_url, notes
-       FROM bills
-       WHERE recurring != 'none'
-       ORDER BY vendor ASC`
+      `SELECT a.id, a.name AS vendor, a.category, a.payment_method, a.recurring, a.auto_renew,
+              a.cancellation_url, a.notes, a.account_ref, a.billing_mode,
+              COALESCE(a.expected_amount, (
+                SELECT ${CHARGES} FROM bills b
+                WHERE b.account_id = a.id AND b.status != 'rolled_over'
+                ORDER BY b.due_date DESC LIMIT 1)) AS amount,
+              (SELECT MIN(b.due_date) FROM bills b WHERE b.account_id = a.id AND ${OPEN}) AS due_date
+       FROM accounts a
+       WHERE a.archived = 0 AND a.recurring != 'none'
+       ORDER BY a.name COLLATE NOCASE ASC`
     );
 
     return rows.map(r => ({
       ...r,
-      monthly_equivalent: monthlyEquivalent(r.amount, r.recurring),
+      monthly_equivalent: r.amount == null ? null : monthlyEquivalent(r.amount, r.recurring),
     }));
   }
 }

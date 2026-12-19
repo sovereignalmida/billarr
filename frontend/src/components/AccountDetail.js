@@ -1,0 +1,226 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { apiFetch } from '../utils/apiFetch';
+import { fmt, formatDueDate } from '../utils/dates';
+import { statusLabel, displayStatus, todayISO } from '../utils/ledger';
+import { PaymentForm, StatementForm, AccountSettingsForm } from './AccountForms';
+import './AccountsView.css';
+
+const shortDate = (d) => formatDueDate(d, { weekday: undefined, month: 'short' });
+
+/** Merge cycles, statements and payments into one newest-first history. */
+function buildTimeline(account) {
+  const items = [
+    ...account.bills.map((b) => ({ kind: 'bill', date: b.due_date, item: b })),
+    ...account.statements.map((s) => ({ kind: 'statement', date: s.statement_date, item: s })),
+    // Split rows of one payment are shown once, with the total.
+    ...Object.values(account.payments.reduce((acc, p) => {
+      const root = p.split_of || p.id;
+      if (!acc[root]) acc[root] = { ...p, id: root, amount: 0 };
+      acc[root].amount += p.amount;
+      return acc;
+    }, {})).map((p) => ({ kind: 'payment', date: p.paid_on, item: p })),
+  ];
+  const order = { statement: 0, bill: 1, payment: 2 };
+  return items.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : order[a.kind] - order[b.kind]));
+}
+
+const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) => {
+  const [account, setAccount] = useState(null);
+  const [mode, setMode] = useState(null); // 'payment' | 'statement' | 'settings'
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const load = useCallback(async () => {
+    try {
+      setAccount(await apiFetch(`/api/accounts/${accountId}`));
+    } catch (err) {
+      if (err.status === 401) onAuthError?.();
+      else setError(err.message);
+    }
+  }, [accountId, onAuthError]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const run = async (fn) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      setMode(null);
+      await load();
+      onChanged?.();
+    } catch (err) {
+      if (err.status === 401) onAuthError?.();
+      else setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const post = (url, body, method = 'POST') => apiFetch(url, { method, body: body ? JSON.stringify(body) : undefined });
+
+  if (!account) {
+    return (
+      <div className="modal-overlay" onClick={onClose}>
+        <div className="modal-content account-detail" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-header"><h2>Account</h2><button className="close-btn" onClick={onClose}>×</button></div>
+          <div className="account-detail-body">{error || 'Loading…'}</div>
+        </div>
+      </div>
+    );
+  }
+
+  const today = todayISO();
+  const timeline = buildTimeline(account);
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-content account-detail" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>
+            {account.name}
+            {account.account_ref && <span className="acct-ref"> ••{account.account_ref}</span>}
+          </h2>
+          <button className="close-btn" onClick={onClose}>×</button>
+        </div>
+
+        <div className="account-detail-body">
+          <div className="acct-summary">
+            <div>
+              <div className="acct-summary-label">Balance</div>
+              <div className={`acct-summary-value ${account.balance < 0 ? 'credit' : ''}`}>
+                {account.balance < 0 ? `${fmt(-account.balance)} credit` : fmt(account.balance)}
+              </div>
+            </div>
+            <div>
+              <div className="acct-summary-label">Past due</div>
+              <div className={`acct-summary-value ${account.past_due > 0 ? 'danger' : ''}`}>{fmt(account.past_due)}</div>
+            </div>
+            <div>
+              <div className="acct-summary-label">Next due</div>
+              <div className="acct-summary-value small">{account.next_due_date ? shortDate(account.next_due_date) : '—'}</div>
+            </div>
+            <div>
+              <div className="acct-summary-label">Amount from</div>
+              <div className="acct-summary-value small">
+                {account.billing_mode === 'statement' ? 'Statements' : `Fixed ${account.expected_amount != null ? fmt(account.expected_amount) : ''}`}
+                {account.recurring !== 'none' && <span className="muted"> · {account.recurring}</span>}
+              </div>
+            </div>
+          </div>
+
+          {error && <div className="ledger-error">{error}</div>}
+
+          {mode === 'payment' && (
+            <PaymentForm
+              account={account}
+              defaultAmount={Math.max(0, account.balance)}
+              busy={busy}
+              onCancel={() => setMode(null)}
+              onSubmit={(data) => run(() => post(`/api/accounts/${account.id}/payments`, data))}
+            />
+          )}
+          {mode === 'statement' && (
+            <StatementForm
+              busy={busy}
+              onCancel={() => setMode(null)}
+              onSubmit={(data) => run(() => post(`/api/accounts/${account.id}/statements`, data))}
+            />
+          )}
+          {mode === 'settings' && (
+            <AccountSettingsForm
+              account={account}
+              busy={busy}
+              onCancel={() => setMode(null)}
+              onSubmit={(data) => run(() => post(`/api/accounts/${account.id}`, data, 'PUT'))}
+            />
+          )}
+
+          {!mode && (
+            <div className="acct-actions">
+              <button className="btn-primary" onClick={() => setMode('payment')}>Record payment</button>
+              <button className="btn-secondary" onClick={() => setMode('statement')}>New statement</button>
+              <button className="btn-secondary" onClick={() => setMode('settings')}>Settings</button>
+              {account.archived ? (
+                <button className="btn-secondary" onClick={() => run(() => post(`/api/accounts/${account.id}/unarchive`))}>Restore</button>
+              ) : (
+                <button
+                  className="btn-secondary"
+                  onClick={() => window.confirm(`Archive ${account.name}? Its history is kept, and no new bills will open.`)
+                    && run(() => post(`/api/accounts/${account.id}`, null, 'DELETE'))}
+                >Archive</button>
+              )}
+            </div>
+          )}
+
+          <h3 className="acct-history-title">History</h3>
+          {timeline.length === 0 ? (
+            <p className="muted">Nothing recorded yet.</p>
+          ) : (
+            <ul className="acct-timeline">
+              {timeline.map(({ kind, item }) => {
+                if (kind === 'bill') {
+                  const st = displayStatus(item, today);
+                  return (
+                    <li key={`b${item.id}`} className={`tl-item tl-bill ${item.status}`}>
+                      <span className="tl-date">{shortDate(item.due_date)}</span>
+                      <span className="tl-main">
+                        Bill due · {fmt(item.amount)}
+                        {item.past_due_amount > 0 && <span className="tl-sub"> includes {fmt(item.past_due_amount)} past due</span>}
+                        {item.status === 'partial' && <span className="tl-sub"> · {fmt(item.balance)} left</span>}
+                      </span>
+                      <span className={`status-badge ${st}`}>{statusLabel(st)}</span>
+                    </li>
+                  );
+                }
+                if (kind === 'statement') {
+                  return (
+                    <li key={`s${item.id}`} className="tl-item tl-statement">
+                      <span className="tl-date">{shortDate(item.statement_date)}</span>
+                      <span className="tl-main">
+                        Statement · {fmt(item.total_due)} due {shortDate(item.due_date)}
+                        <span className="tl-sub">
+                          {item.past_due_amount > 0 && ` · ${fmt(item.past_due_amount)} past due`}
+                          {item.new_charges != null && ` · ${fmt(item.new_charges)} new`}
+                          {item.fees > 0 && ` · ${fmt(item.fees)} fees`}
+                        </span>
+                      </span>
+                      {isAdmin && (
+                        <button
+                          className="tl-delete"
+                          title="Delete statement"
+                          onClick={() => window.confirm('Delete this statement? The bill it created is removed and the previous bill reopens.')
+                            && run(() => post(`/api/statements/${item.id}`, null, 'DELETE'))}
+                        >×</button>
+                      )}
+                    </li>
+                  );
+                }
+                return (
+                  <li key={`p${item.id}`} className="tl-item tl-payment">
+                    <span className="tl-date">{shortDate(item.paid_on)}</span>
+                    <span className="tl-main">
+                      Payment · {fmt(item.amount)}
+                      <span className="tl-sub">
+                        {item.payment_method && ` · ${item.payment_method}`}
+                        {item.confirmation && ` · #${item.confirmation}`}
+                        {item.source === 'migrated' && ' · from old “paid” status'}
+                      </span>
+                    </span>
+                    <button
+                      className="tl-delete"
+                      title="Delete payment"
+                      onClick={() => window.confirm('Delete this payment?') && run(() => post(`/api/payments/${item.id}`, null, 'DELETE'))}
+                    >×</button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default AccountDetail;

@@ -210,6 +210,7 @@
 .legend-dot.pending  { color: var(--color-primary); }
 .legend-dot.paid     { color: var(--color-success); }
 .legend-dot.overdue  { color: var(--color-danger); }
+.legend-dot.partial  { color: var(--color-primary); }
 .legend-dot.projected { color: var(--color-text-muted); border-style: dashed; }
 
 .bill-vendor {

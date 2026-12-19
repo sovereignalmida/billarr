@@ -1,5 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { MONTH_NAMES, advanceDate, fmt } from '../utils/dates';
+import { cycleCharges, statusLabel, isOpen } from '../utils/ledger';
+
+// Totals use each cycle's own charges, so a balance carried into a later bill
+// isn't counted again in that later month.
 import './ExpensesView.css';
 
 function getYearOccurrences(dueDateStr, recurring, targetYear) {
@@ -31,8 +35,14 @@ function buildMonthData(bills, targetYear) {
     }
   });
 
-  // Project recurring bills into future months
-  bills
+  // Project recurring bills into future months (from each account's newest cycle only)
+  const newestByAccount = new Map();
+  bills.filter(b => b.status !== 'rolled_over').forEach(b => {
+    const key = b.account_id || `v:${b.vendor}`;
+    const cur = newestByAccount.get(key);
+    if (!cur || b.due_date > cur.due_date) newestByAccount.set(key, b);
+  });
+  [...newestByAccount.values()]
     .filter(b => b.recurring && b.recurring !== 'none')
     .forEach(bill => {
       getYearOccurrences(bill.due_date, bill.recurring, targetYear).forEach(date => {
@@ -42,6 +52,8 @@ function buildMonthData(bills, targetYear) {
         if (months[m].actual.some(a => a.vendor === bill.vendor)) return;
         months[m].projected.push({
           ...bill,
+          amount: cycleCharges(bill),
+          cycle_charges: cycleCharges(bill),
           due_date: date.toISOString().split('T')[0],
           status: 'projected',
           _projected: true,
@@ -52,9 +64,9 @@ function buildMonthData(bills, targetYear) {
 
   return months.map(m => {
     const all = [...m.actual, ...m.projected];
-    const total   = all.reduce((s, b) => s + parseFloat(b.amount || 0), 0);
-    const paid    = m.actual.filter(b => b.status === 'paid').reduce((s, b) => s + parseFloat(b.amount || 0), 0);
-    const pending = all.filter(b => b.status !== 'paid').reduce((s, b) => s + parseFloat(b.amount || 0), 0);
+    const total   = all.reduce((s, b) => s + cycleCharges(b), 0);
+    const paid    = m.actual.filter(b => b.status === 'paid').reduce((s, b) => s + cycleCharges(b), 0);
+    const pending = total - paid;
     return { actual: m.actual, projected: m.projected, total, paid, pending };
   });
 }
@@ -184,12 +196,17 @@ const ExpensesView = ({ bills }) => {
                         <span className="bill-row-recurring">{bill.recurring}</span>
                       )}
                     </div>
-                    <div className="bill-row-amount">{fmt(bill.amount)}</div>
+                    <div className="bill-row-amount" title={bill.past_due_amount > 0 ? `Bill total ${fmt(bill.amount)} includes ${fmt(bill.past_due_amount)} carried from earlier` : undefined}>
+                      {fmt(cycleCharges(bill))}
+                    </div>
                     <div className="bill-row-status">
                       {bill._projected
                         ? <span className="status-badge projected">projected</span>
-                        : <span className={`status-badge ${bill.status}`}>{bill.status}</span>
+                        : <span className={`status-badge ${bill.status}`}>{statusLabel(bill.status)}</span>
                       }
+                      {!bill._projected && isOpen(bill) && bill.past_due_amount > 0 && (
+                        <span className="pastdue-chip">+{fmt(bill.past_due_amount)} past due</span>
+                      )}
                     </div>
                   </div>
                 ))}

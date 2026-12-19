@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { fmt } from '../utils/dates';
+import { isOpen, balanceOf, statusLabel, displayStatus, todayISO } from '../utils/ledger';
 
 const INITIAL_FILTER = {
   status: '', category: '', paymentMethod: '', sortBy: 'due_date', sortDir: 'asc'
@@ -11,8 +12,11 @@ const ListView = ({ bills, selectedBill, onBillClick }) => {
   const setField = (field, value) => setFilter(f => ({ ...f, [field]: value }));
   const hasActiveFilter = filter.status || filter.category || filter.paymentMethod;
 
+  const today = todayISO();
   const filtered = bills
-    .filter(b => !filter.status      || b.status         === filter.status)
+    // Rolled-over bills are folded into a newer bill; only show them on request.
+    .filter(b => filter.status === 'rolled_over' || b.status !== 'rolled_over')
+    .filter(b => !filter.status      || displayStatus(b, today) === filter.status)
     .filter(b => !filter.category    || b.category        === filter.category)
     .filter(b => !filter.paymentMethod || b.payment_method === filter.paymentMethod)
     .sort((a, b) => {
@@ -33,6 +37,8 @@ const ListView = ({ bills, selectedBill, onBillClick }) => {
           <option value="pending">Pending</option>
           <option value="paid">Paid</option>
           <option value="overdue">Overdue</option>
+          <option value="partial">Partly paid</option>
+          <option value="rolled_over">Rolled over</option>
         </select>
 
         <select value={filter.category} onChange={e => setField('category', e.target.value)}>
@@ -88,10 +94,15 @@ const ListView = ({ bills, selectedBill, onBillClick }) => {
             >
               <div className="bill-card-header">
                 <h3>{bill.vendor}</h3>
-                <span className={`status-badge ${bill.status}`}>{bill.status}</span>
+                <span className={`status-badge ${displayStatus(bill, today)}`}>{statusLabel(displayStatus(bill, today))}</span>
               </div>
               <div className="bill-card-body">
-                <p className="amount">{fmt(bill.amount)}</p>
+                <p className="amount">
+                  {fmt(isOpen(bill) ? balanceOf(bill) : bill.amount)}
+                  {isOpen(bill) && bill.past_due_amount > 0 && (
+                    <span className="pastdue-chip">{fmt(bill.past_due_amount)} past due</span>
+                  )}
+                </p>
                 <p className="due-date">Due: {new Date(bill.due_date + 'T00:00:00').toLocaleDateString()}</p>
                 {bill.category       && <span className="category-tag">{bill.category}</span>}
                 {bill.payment_method && <span className="category-tag">{bill.payment_method}</span>}

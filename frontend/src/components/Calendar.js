@@ -1,16 +1,18 @@
 import React, { useState, useMemo } from 'react';
 import { MONTH_NAMES, DAY_NAMES, advanceDate, fmt, pad2 } from '../utils/dates';
+import { cycleCharges, isOpen, balanceOf, displayStatus } from '../utils/ledger';
 import './Calendar.css';
 
 // Returns projected (virtual) bill entries for the given year/month.
-// Only projects non-paid recurring bills forward from their due_date.
+// Only projects open recurring bills forward from their due_date, at the
+// cycle's own charges (past-due balances don't repeat every month).
 // The 600-iteration cap prevents runaway loops for very old start dates.
 function buildProjectedBills(bills, year, month) {
   const realDates = new Set(bills.map(b => b.due_date));
   const projected = [];
 
   bills
-    .filter(b => b.recurring && b.recurring !== 'none' && b.status !== 'paid')
+    .filter(b => b.recurring && b.recurring !== 'none' && isOpen(b))
     .forEach(bill => {
       let cur = new Date(bill.due_date + 'T12:00:00');
       for (let i = 0; i < 600; i++) {
@@ -23,7 +25,10 @@ function buildProjectedBills(bills, year, month) {
         if (cy === year && cm === month) {
           const dateStr = `${cy}-${pad2(cm + 1)}-${pad2(cur.getDate())}`;
           if (!realDates.has(dateStr)) {
-            projected.push({ ...bill, due_date: dateStr, _projected: true, id: `proj-${bill.id}-${dateStr}` });
+            projected.push({
+              ...bill, amount: cycleCharges(bill), past_due_amount: 0,
+              due_date: dateStr, _projected: true, id: `proj-${bill.id}-${dateStr}`,
+            });
           }
         }
       }
@@ -77,20 +82,26 @@ const Calendar = ({ bills, onBillClick, selectedBill }) => {
       >
         <div className="day-number">{day}</div>
         <div className="day-bills">
-          {dayBills.map(bill => (
+          {dayBills.map(bill => {
+            const shown = bill._projected ? bill.amount : (isOpen(bill) ? balanceOf(bill) : bill.amount);
+            return (
             <div
               key={bill.id}
-              className={`bill-indicator ${bill._projected ? 'projected' : bill.status} ${selectedBill?.id === bill.id ? 'selected' : ''}`}
+              className={`bill-indicator ${bill._projected ? 'projected' : displayStatus(bill, todayStr)} ${selectedBill?.id === bill.id ? 'selected' : ''}`}
               onClick={(e) => {
                 e.stopPropagation();
                 if (!bill._projected) onBillClick(bill);
               }}
-              title={`${bill.vendor} - ${fmt(bill.amount)}${bill._projected ? ' (projected)' : ''}`}
+              title={`${bill.vendor} - ${fmt(shown)}${bill.past_due_amount > 0 ? ` (includes ${fmt(bill.past_due_amount)} past due)` : ''}${bill._projected ? ' (projected)' : ''}`}
             >
               <span className="bill-vendor">{bill.vendor}</span>
-              <span className="bill-amount">{fmt(bill.amount)}</span>
+              <span className="bill-amount">
+                {fmt(shown)}
+                {!bill._projected && isOpen(bill) && bill.past_due_amount > 0 && <span className="pastdue-chip" aria-label="includes past due">!</span>}
+              </span>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     );
@@ -108,6 +119,7 @@ const Calendar = ({ bills, onBillClick, selectedBill }) => {
         <span className="legend-item"><span className="legend-dot pending" /> Pending</span>
         <span className="legend-item"><span className="legend-dot paid" /> Paid</span>
         <span className="legend-item"><span className="legend-dot overdue" /> Overdue</span>
+        <span className="legend-item"><span className="legend-dot partial" /> Partly paid</span>
         <span className="legend-item"><span className="legend-dot projected" /> Projected</span>
       </div>
 

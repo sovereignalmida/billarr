@@ -71,7 +71,9 @@ Inspired by the naming and aesthetic of the \*arr ecosystem.
 - **Detailed Tracking** — vendor, amount, due date, payment method, account info, category, notes
 - **Categories & Payment Methods** — fully dynamic; create new ones inline from the bill form
 - **Vendor Autocomplete** — picks from your past vendors as you type
-- **Recurring Bills** — weekly, monthly, quarterly, or annual; auto-creates the next bill when you mark one paid
+- **Recurring Bills** — weekly, monthly, quarterly, or annual; the next bill opens when you pay, or ahead of its due date if you haven't
+- **Accounts** — each vendor relationship has one running balance; falling behind rolls the unpaid amount into the next bill as "past due" instead of stacking overdue bills
+- **Payments & Statements** — partial payments, credit from overpaying, and statement entry that uses the vendor's own total
 - **Status Tracking** — pending, paid, overdue
 
 ### 📊 Dashboard & Reporting

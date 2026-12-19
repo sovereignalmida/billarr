@@ -142,7 +142,9 @@ class NotificationService {
       for (const bill of bills) {
         const daysUntil = this.getDaysUntilDue(bill.due_date);
 
-        if (this.shouldNotifyNow(daysUntil, bill.last_notified_at)) {
+        // A carried-over balance escalates to the twice-daily cadence from 3 days out.
+        const cadenceDays = bill.past_due_amount > 0 && daysUntil > 0 && daysUntil <= 3 ? Math.min(daysUntil, 2) : daysUntil;
+        if (this.shouldNotifyNow(cadenceDays, bill.last_notified_at)) {
           console.log(`📤 Sending: ${bill.vendor} (${daysUntil >= 0 ? daysUntil + ' days away' : 'OVERDUE ' + Math.abs(daysUntil) + ' days'})`);
           await this.sendNotification(bill, settings, daysUntil);
           await this.updateLastNotified(bill.id);
@@ -175,7 +177,13 @@ class NotificationService {
   getBillsNeedingReminders() {
     return new Promise((resolve, reject) => {
       this.db.all(
-        `SELECT * FROM bills WHERE status = 'pending' ORDER BY due_date ASC`,
+        // Only open cycles. Rolled-over bills are excluded, so an account that
+        // has fallen behind produces one reminder for its whole balance.
+        `SELECT b.*,
+                b.amount - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0) AS balance
+         FROM bills b
+         WHERE b.status IN ('pending', 'overdue', 'partial')
+         ORDER BY b.due_date ASC`,
         [],
         (err, rows) => {
           if (err) {
@@ -185,8 +193,9 @@ class NotificationService {
               const daysUntil = this.getDaysUntilDue(bill.due_date);
               // Include overdue bills up to 30 days
               if (daysUntil < 0 && daysUntil >= -30) return true;
-              // Include bills within reminder window
-              return daysUntil >= 0 && daysUntil <= bill.reminder_days;
+              // Past-due balances get a wider window (at least 3 days)
+              const window = bill.past_due_amount > 0 ? Math.max(bill.reminder_days, 3) : bill.reminder_days;
+              return daysUntil >= 0 && daysUntil <= window;
             });
             resolve(billsToNotify);
           }
@@ -245,7 +254,7 @@ class NotificationService {
   }
 
   formatMessage(bill, daysUntil) {
-    const dueDate = new Date(bill.due_date).toLocaleDateString('en-US', {
+    const dueDate = new Date(bill.due_date + 'T00:00:00').toLocaleDateString('en-US', {
       weekday: 'long',
       year: 'numeric',
       month: 'long',
@@ -265,10 +274,16 @@ class NotificationService {
       timePhrase = `🟢 Due in ${daysUntil} days`;
     }
 
+    const amountDue = bill.balance != null ? parseFloat(bill.balance) : parseFloat(bill.amount);
+    const pastDue = parseFloat(bill.past_due_amount || 0);
+    const paid = parseFloat(bill.amount) - amountDue;
+
     return `💰 *Bill Reminder*\n\n` +
       `${timePhrase}\n\n` +
       `*Vendor:* ${bill.vendor}\n` +
-      `*Amount:* $${parseFloat(bill.amount).toFixed(2)}\n` +
+      `*Amount:* $${amountDue.toFixed(2)}` +
+      (pastDue > 0 ? ` (includes $${pastDue.toFixed(2)} past due)` : '') + `\n` +
+      (paid > 0.005 ? `*Already paid:* $${paid.toFixed(2)} of $${parseFloat(bill.amount).toFixed(2)}\n` : '') +
       `*Due Date:* ${dueDate}\n` +
       (bill.payment_method ? `*Payment:* ${bill.payment_method}\n` : '') +
       (bill.account_info ? `*Account:* ${bill.account_info}\n` : '') +

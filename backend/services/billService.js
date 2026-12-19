@@ -5,9 +5,9 @@
  * by AI agents, webhooks, CLI tools, or tests without going through HTTP.
  */
 
-const { dbGet, dbAll, dbRun } = require('../db');
+const { dbAll, dbRun } = require('../db');
 const { VALID_STATUSES, VALID_RECURRING } = require('../constants');
-const { nextDueDateStr } = require('../utils/dates');
+const { backfillAccounts } = require('../db/accountBackfill');
 
 /** Record a price change in bill_amount_history when amount differs. */
 async function recordAmountChange(db, billId, oldAmount, newAmount) {
@@ -22,14 +22,18 @@ async function recordAmountChange(db, billId, oldAmount, newAmount) {
 }
 
 class BillService {
-  constructor(db, googleCalendarService = null) {
+  /**
+   * @param {AccountService} accountService  owns cycles, payments and rollover;
+   *        bill mutations are delegated to it so the R1–R6 rules hold.
+   */
+  constructor(db, accountService) {
     this.db = db;
-    this.gcal = googleCalendarService;
+    this.accounts = accountService;
   }
 
   // ─── Validation ────────────────────────────────────────────────────────────
 
-  validate({ vendor, amount, due_date, reminder_days, status, recurring }) {
+  validate({ vendor, amount, due_date, reminder_days, status, recurring, cycle_mode }) {
     const errors = [];
     if (!vendor || !String(vendor).trim()) {
       errors.push('vendor is required');
@@ -50,102 +54,51 @@ class BillService {
     if (recurring && !VALID_RECURRING.includes(recurring)) {
       errors.push(`recurring must be one of: ${VALID_RECURRING.join(', ')}`);
     }
+    if (cycle_mode && !['replace', 'new'].includes(cycle_mode)) {
+      errors.push('cycle_mode must be replace or new');
+    }
     return errors;
   }
 
   // ─── Queries ───────────────────────────────────────────────────────────────
 
+  /** All bills, with amount_paid and balance. */
   getAll() {
-    return dbAll(this.db, 'SELECT * FROM bills ORDER BY due_date ASC');
+    return this.accounts.getAllBills();
   }
 
   getById(id) {
-    return dbGet(this.db, 'SELECT * FROM bills WHERE id = ?', [id]);
+    return this.accounts.getBill(id);
+  }
+
+  /** Bill plus the payments applied to it and the cycles it absorbed. */
+  async getDetail(id) {
+    const bill = await this.accounts.getBill(id);
+    if (!bill) return null;
+    const [payments, absorbed] = await Promise.all([
+      dbAll(this.db, 'SELECT * FROM payments WHERE bill_id = ? ORDER BY paid_on, id', [id]),
+      dbAll(this.db, 'SELECT id, due_date, amount FROM bills WHERE superseded_by = ? ORDER BY due_date', [id]),
+    ]);
+    return { ...bill, payments, absorbed };
   }
 
   // ─── Mutations ─────────────────────────────────────────────────────────────
 
-  async create(data) {
-    const { vendor, amount, due_date, account_info, payment_method, category, notes, recurring, reminder_days,
-            auto_renew, cancellation_url } = data;
-
-    const { lastID } = await dbRun(
-      this.db,
-      `INSERT INTO bills (vendor, amount, due_date, account_info, payment_method, category, notes, recurring, reminder_days, auto_renew, cancellation_url)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [vendor, amount, due_date, account_info, payment_method, category, notes, recurring || 'none', reminder_days ?? 3,
-       auto_renew ? 1 : 0, cancellation_url || null]
-    );
-
-    const bill = { id: lastID, vendor, amount, due_date, account_info, payment_method, category, notes, recurring, reminder_days, status: 'pending', auto_renew: auto_renew ? 1 : 0, cancellation_url: cancellation_url || null };
-
-    if (this.gcal) {
-      const eventId = await this.gcal.syncBill(bill, 'create').catch(() => null);
-      if (eventId) {
-        await dbRun(this.db, 'UPDATE bills SET calendar_event_id = ? WHERE id = ?', [eventId, lastID]);
-      }
-    }
-
-    return { id: lastID };
+  create(data) {
+    return this.accounts.createBillFromForm(data);
   }
 
   async update(id, data, existingBill) {
-    const { vendor, amount, due_date, account_info, payment_method, category, notes, recurring, reminder_days, status } = data;
-
-    await recordAmountChange(this.db, id, existingBill.amount, amount);
-
-    const { changes } = await dbRun(
-      this.db,
-      `UPDATE bills SET vendor = ?, amount = ?, due_date = ?, account_info = ?,
-       payment_method = ?, category = ?, notes = ?, recurring = ?, reminder_days = ?, status = ?,
-       auto_renew = ?, cancellation_url = ?
-       WHERE id = ?`,
-      [vendor, amount, due_date, account_info, payment_method, category, notes, recurring, reminder_days, status,
-       data.auto_renew ?? existingBill.auto_renew ?? 0,
-       data.cancellation_url !== undefined ? data.cancellation_url : existingBill.cancellation_url,
-       id]
-    );
-
-    // Google Calendar sync
-    if (this.gcal) {
-      const updatedBill = {
-        id, vendor, amount, due_date, account_info, payment_method,
-        category, notes, recurring, reminder_days, status,
-        calendar_event_id: existingBill.calendar_event_id,
-      };
-      const eventId = await this.gcal.syncBill(updatedBill, 'update').catch(() => null);
-      if (eventId && !existingBill.calendar_event_id) {
-        await dbRun(this.db, 'UPDATE bills SET calendar_event_id = ? WHERE id = ?', [eventId, id]);
-      }
-    }
-
-    // Auto-create next bill when a recurring bill is marked paid
-    let nextBillCreated = false;
-    const wasJustPaid = status === 'paid' && existingBill.status !== 'paid';
-    if (wasJustPaid && recurring && recurring !== 'none') {
-      const newDue = nextDueDateStr(due_date, recurring);
-      if (newDue) {
-        await dbRun(
-          this.db,
-          `INSERT INTO bills (vendor, amount, due_date, account_info, payment_method, category, notes, recurring, reminder_days)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [vendor, amount, newDue, account_info, payment_method, category, notes, recurring, reminder_days ?? 3]
-        ).catch(err => console.error('Failed to create next recurring bill:', err));
-        console.log(`🔄 Auto-created next ${recurring} bill for ${vendor} due ${newDue}`);
-        nextBillCreated = true;
-      }
-    }
-
-    return { changes, nextBillCreated };
+    await recordAmountChange(this.db, id, existingBill.amount, data.amount);
+    return this.accounts.updateBillFromForm(id, data, existingBill);
   }
 
-  async delete(id) {
-    const bill = await this.getById(id);
-    if (bill && this.gcal) {
-      await this.gcal.syncBill(bill, 'delete').catch(() => null);
-    }
-    const { changes } = await dbRun(this.db, 'DELETE FROM bills WHERE id = ?', [id]);
-    return { changes };
+  delete(id) {
+    return this.accounts.deleteBill(id);
+  }
+
+  markPaid(id, opts) {
+    return this.accounts.markPaid(id, opts);
   }
 
   // ─── CSV import ────────────────────────────────────────────────────────────
@@ -174,7 +127,9 @@ class BillService {
       stmt.finalize(resolve);
     });
 
-    return { imported, skipped };
+    // Imported rows arrive without accounts; link them like the upgrade migration does.
+    const linked = await this.accounts.locked(() => backfillAccounts(this.db));
+    return { imported, skipped, collapsed: linked.collapses.length };
   }
 }
 

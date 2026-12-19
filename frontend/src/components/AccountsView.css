@@ -1,0 +1,374 @@
+/* ── Accounts list ─────────────────────────────────────────────── */
+
+.accounts-view {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.accounts-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.accounts-header h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.accounts-totals {
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
+  margin-top: 0.25rem;
+}
+
+.accounts-pastdue {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.accounts-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.accounts-loading {
+  padding: 3rem;
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+.accounts-create {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  margin-bottom: 1.5rem;
+}
+
+.accounts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.account-card {
+  text-align: left;
+  font: inherit;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 1.25rem;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  color: var(--color-text);
+}
+
+.account-card:hover {
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-md);
+}
+
+.account-card:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.account-card.behind {
+  border-left: 3px solid var(--color-danger);
+}
+
+.account-card.archived {
+  opacity: 0.6;
+}
+
+.account-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.account-card-name {
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.acct-ref {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.account-card-balance {
+  font-size: 1.75rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-card-balance.credit,
+.acct-summary-value.credit {
+  color: var(--color-success);
+}
+
+.account-card-due {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.account-card-due.danger {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.account-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.25rem;
+}
+
+.tag-pastdue,
+.tag-mode {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.125rem 0.5rem;
+  border-radius: 100px;
+}
+
+.tag-pastdue {
+  background: var(--color-overdue-bg);
+  color: var(--color-overdue-text);
+  border: 1px solid var(--color-overdue-border);
+}
+
+.tag-mode {
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+}
+
+/* ── Account detail modal ─────────────────────────────────────── */
+
+.account-detail {
+  max-width: 680px;
+}
+
+.account-detail-body {
+  padding: 1.5rem 2rem 2rem;
+}
+
+.acct-summary {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1rem;
+  padding-bottom: 1.25rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.acct-summary-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-muted);
+}
+
+.acct-summary-value {
+  font-size: 1.375rem;
+  font-weight: 800;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.acct-summary-value.small {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.acct-summary-value.danger {
+  color: var(--color-danger);
+}
+
+.muted {
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.acct-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.acct-history-title {
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-muted);
+  margin-bottom: 0.75rem;
+}
+
+.acct-timeline {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.tl-item {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.9rem;
+  color: var(--color-text);
+}
+
+.tl-item:last-child {
+  border-bottom: none;
+}
+
+.tl-date {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tl-main {
+  font-weight: 600;
+}
+
+.tl-sub {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.tl-bill.rolled_over .tl-main {
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.tl-payment .tl-main {
+  color: var(--color-success);
+}
+
+.tl-delete {
+  background: none;
+  border: none;
+  color: var(--color-text-muted);
+  font-size: 1.25rem;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0 0.25rem;
+}
+
+.tl-delete:hover {
+  color: var(--color-danger);
+}
+
+/* ── Shared ledger forms ──────────────────────────────────────── */
+
+.ledger-form {
+  padding: 1.25rem;
+  margin-bottom: 1.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.ledger-form h4 {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.ledger-form .form-actions {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.ledger-hint {
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
+}
+
+.ledger-error {
+  background: var(--color-overdue-bg);
+  border: 1px solid var(--color-overdue-border);
+  color: var(--color-overdue-text);
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--radius-sm);
+  margin-bottom: 1rem;
+  font-size: 0.875rem;
+}
+
+.link-btn {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  color: var(--color-primary);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* ── Status badges added by the ledger ───────────────────────── */
+
+.status-badge.partial,
+.bill-indicator.partial {
+  background: var(--color-info-bg);
+  color: var(--color-primary);
+  border: 1px solid var(--color-info-border);
+}
+
+.status-badge.rolled_over {
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  border: 1px dashed var(--color-border);
+}
+
+.pastdue-chip {
+  display: inline-block;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: var(--color-overdue-text);
+  background: var(--color-overdue-bg);
+  border: 1px solid var(--color-overdue-border);
+  border-radius: 100px;
+  padding: 0 0.375rem;
+  margin-left: 0.25rem;
+}
+
+@media (max-width: 640px) {
+  .acct-summary {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .account-detail-body {
+    padding: 1.25rem;
+  }
+
+  .tl-item {
+    grid-template-columns: 5rem 1fr auto;
+  }
+}

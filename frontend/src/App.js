@@ -7,6 +7,8 @@ import Settings from './components/Settings';
 import Login from './components/Login';
 import ExpensesView from './components/ExpensesView';
 import Dashboard from './components/Dashboard';
+import AccountsView from './components/AccountsView';
+import AccountDetail from './components/AccountDetail';
 import { apiFetch, clearAuth } from './utils/apiFetch';
 import './App.css';
 
@@ -17,6 +19,8 @@ function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [editingBill, setEditingBill] = useState(null);
   const [view, setView] = useState('calendar');
+  const [openAccountId, setOpenAccountId] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState(null);
   const [theme, setTheme] = useState(() => localStorage.getItem('billarr-theme') || 'light');
 
@@ -74,6 +78,12 @@ function App() {
     if (authStatus && !needsLogin) fetchBills();
   }, [authStatus, needsLogin, fetchBills]);
 
+  // Something in the ledger changed (payment, statement, rollover): reload views.
+  const handleLedgerChanged = useCallback(() => {
+    fetchBills();
+    setRefreshKey((k) => k + 1);
+  }, [fetchBills]);
+
   const toggleTheme = () => setTheme(prev => prev === 'light' ? 'dark' : 'light');
 
   const handleLogin = (user) => {
@@ -93,7 +103,7 @@ function App() {
       const url = editingBill ? `${API_URL}/api/bills/${editingBill.id}` : `${API_URL}/api/bills`;
       const method = editingBill ? 'PUT' : 'POST';
       await apiFetch(url, { method, body: JSON.stringify(billData) });
-      fetchBills();
+      handleLedgerChanged();
       setShowForm(false);
       setEditingBill(null);
     } catch (err) {
@@ -106,7 +116,7 @@ function App() {
     if (!window.confirm('Are you sure you want to delete this bill?')) return;
     try {
       await apiFetch(`${API_URL}/api/bills/${id}`, { method: 'DELETE' });
-      fetchBills();
+      handleLedgerChanged();
       setSelectedBill(null);
     } catch (err) {
       if (err.status === 401) handleAuthError();
@@ -117,6 +127,7 @@ function App() {
   const handleEditBill  = (bill) => { setEditingBill(bill); setShowForm(true); setSelectedBill(null); };
   const handleBillClick = (bill) => { setSelectedBill(bill); setShowForm(false); };
   const handleNewBill   = ()     => { setEditingBill(null); setShowForm(true); setSelectedBill(null); };
+  const handleOpenAccount = (id) => { setSelectedBill(null); setOpenAccountId(id); };
 
   // Loading auth status
   if (!authStatus) return null;
@@ -147,6 +158,9 @@ function App() {
             </button>
             <button className={`view-toggle ${view === 'list' ? 'active' : ''}`} onClick={() => setView('list')}>
               List
+            </button>
+            <button className={`view-toggle ${view === 'accounts' ? 'active' : ''}`} onClick={() => setView('accounts')}>
+              Accounts
             </button>
             <button className={`view-toggle ${view === 'expenses' ? 'active' : ''}`} onClick={() => setView('expenses')}>
               Expenses
@@ -189,9 +203,17 @@ function App() {
         {view === 'expenses' ? (
           <ExpensesView bills={bills} />
         ) : view === 'dashboard' ? (
-          <Dashboard onAuthError={handleAuthError} />
+          <Dashboard onAuthError={handleAuthError} refreshKey={refreshKey} />
+        ) : view === 'accounts' ? (
+          <AccountsView
+            onOpenAccount={handleOpenAccount}
+            onAuthError={handleAuthError}
+            onChanged={handleLedgerChanged}
+            refreshKey={refreshKey}
+          />
         ) : view === 'calendar' ? (
-          <Calendar bills={bills} onBillClick={handleBillClick} selectedBill={selectedBill} />
+          // Rolled-over bills live on inside the bill that absorbed them.
+          <Calendar bills={bills.filter(b => b.status !== 'rolled_over')} onBillClick={handleBillClick} selectedBill={selectedBill} />
         ) : (
           <ListView bills={bills} selectedBill={selectedBill} onBillClick={handleBillClick} />
         )}
@@ -207,10 +229,24 @@ function App() {
 
       {selectedBill && !showForm && (
         <BillDetails
+          key={selectedBill.id}
           bill={selectedBill}
           onClose={() => setSelectedBill(null)}
           onEdit={handleEditBill}
           onDelete={handleDeleteBill}
+          onChanged={handleLedgerChanged}
+          onOpenAccount={handleOpenAccount}
+          onAuthError={handleAuthError}
+        />
+      )}
+
+      {openAccountId && (
+        <AccountDetail
+          accountId={openAccountId}
+          onClose={() => setOpenAccountId(null)}
+          onChanged={handleLedgerChanged}
+          onAuthError={handleAuthError}
+          isAdmin={isAdmin}
         />
       )}
 

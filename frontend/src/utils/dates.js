@@ -23,6 +23,8 @@ export function advanceDate(date, recurring) {
     case 'annually':  next.setFullYear(next.getFullYear() + 1); break;
     default: return null;
   }
+  // Clamp month-end overflow: Jan 31 + 1 month is Feb 28/29, not Mar 3.
+  if (recurring !== 'weekly' && next.getDate() !== date.getDate()) next.setDate(0);
   return next;
 }
 
