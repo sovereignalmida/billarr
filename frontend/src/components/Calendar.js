@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { MONTH_NAMES, DAY_NAMES, advanceDate, fmt, pad2 } from '../utils/dates';
-import { cycleCharges, isOpen, balanceOf, displayStatus } from '../utils/ledger';
+import { cycleCharges, isOpen, balanceOf, displayStatus, pastDueLeft } from '../utils/ledger';
 import './Calendar.css';
 
 // Returns projected (virtual) bill entries for the given year/month.
@@ -92,12 +92,12 @@ const Calendar = ({ bills, onBillClick, selectedBill }) => {
                 e.stopPropagation();
                 if (!bill._projected) onBillClick(bill);
               }}
-              title={`${bill.vendor} - ${fmt(shown)}${bill.past_due_amount > 0 ? ` (includes ${fmt(bill.past_due_amount)} past due)` : ''}${bill._projected ? ' (projected)' : ''}`}
+              title={`${bill.vendor} - ${fmt(shown)}${!bill._projected && pastDueLeft(bill) > 0.005 ? ` (includes ${fmt(pastDueLeft(bill))} past due)` : ''}${bill._projected ? ' (projected)' : ''}`}
             >
               <span className="bill-vendor">{bill.vendor}</span>
               <span className="bill-amount">
                 {fmt(shown)}
-                {!bill._projected && isOpen(bill) && bill.past_due_amount > 0 && <span className="pastdue-chip" aria-label="includes past due">!</span>}
+                {!bill._projected && pastDueLeft(bill) > 0.005 && <span className="pastdue-chip" aria-label="includes past due">!</span>}
               </span>
             </div>
             );

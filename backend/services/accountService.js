@@ -34,8 +34,11 @@ const BILL_SELECT = `
 function decorateBill(b) {
   if (!b) return b;
   const amount_paid = round2(b.amount_paid);
+  const closed = b.status === 'rolled_over' || b.status === 'paid';
   const balance = b.status === 'rolled_over' ? 0 : round2(b.amount - amount_paid);
-  return { ...b, amount_paid, balance };
+  // Payments clear the oldest debt first, so they shrink the past-due part before this cycle's charges.
+  const past_due_remaining = closed ? 0 : Math.max(0, round2((b.past_due_amount || 0) - amount_paid));
+  return { ...b, amount_paid, balance, past_due_remaining };
 }
 
 class HttpError extends Error {
@@ -151,7 +154,7 @@ class AccountService {
         ...a,
         open_bills: bills,
         balance: round2(bills.reduce((s, b) => s + b.balance, 0) - credit),
-        past_due: round2(bills.reduce((s, b) => s + (b.past_due_amount || 0), 0)),
+        past_due: round2(bills.reduce((s, b) => s + b.past_due_remaining, 0)),
         credit,
         next_due_date: bills.length ? bills[0].due_date : null,
       };

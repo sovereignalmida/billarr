@@ -24,6 +24,12 @@ export function balanceOf(bill) {
   return bill.status === 'paid' || bill.status === 'rolled_over' ? 0 : Number(bill.amount);
 }
 
+/** Past-due portion still unpaid (payments clear the oldest debt first). */
+export function pastDueLeft(bill) {
+  if (bill.past_due_remaining != null) return Number(bill.past_due_remaining);
+  return isOpen(bill) ? Math.max(0, Number(bill.past_due_amount || 0) - Number(bill.amount_paid || 0)) : 0;
+}
+
 export function statusLabel(status) {
   return status === 'rolled_over' ? 'rolled over' : status;
 }

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getDaysUntilDue, formatDueDate, fmt } from '../utils/dates';
 import { apiFetch } from '../utils/apiFetch';
-import { isOpen, statusLabel, balanceOf } from '../utils/ledger';
+import { isOpen, statusLabel, balanceOf, pastDueLeft } from '../utils/ledger';
 import { PaymentForm } from './AccountForms';
 import './BillDetails.css';
 import './AccountsView.css';
@@ -63,7 +63,8 @@ const BillDetails = ({ bill: initialBill, onClose, onEdit, onDelete, onChanged, 
             <div className="amount-display">{fmt(open ? balance : bill.amount)}</div>
             {open && (pastDue > 0 || bill.amount_paid > 0) && (
               <div className="amount-breakdown">
-                {pastDue > 0 && <span>{fmt(bill.amount - pastDue)} this bill + <strong>{fmt(pastDue)} past due</strong></span>}
+                {pastDue > 0 && <span>{fmt(bill.amount - pastDue)} this bill + {fmt(pastDue)} carried in</span>}
+                {pastDueLeft(bill) > 0.005 && <span><strong>{fmt(pastDueLeft(bill))} still past due</strong></span>}
                 {bill.amount_paid > 0 && <span>{fmt(bill.amount_paid)} of {fmt(bill.amount)} paid</span>}
               </div>
             )}

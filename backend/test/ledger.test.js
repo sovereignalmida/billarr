@@ -272,8 +272,9 @@ test('reports count carried balances once and payments by payment date', async (
   const billed = await dbGet(db, `SELECT SUM(COALESCE(cycle_charges, amount)) AS s FROM bills WHERE account_id = ?`, [account_id]);
   assert.equal(billed.s, 100); // 50 + 50, not 50 + 100
 
+  // The $30 payment clears the oldest debt first: $50 carried in, $20 still past due.
   const pastDue = await svc.reports._pastDue();
-  assert.equal(pastDue.total, 50);
+  assert.equal(pastDue.total, 20);
   assert.equal(pastDue.account_count, 1);
 
   const trends = await svc.reports.getTrends();

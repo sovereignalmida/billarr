@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { fmt } from '../utils/dates';
-import { isOpen, balanceOf, statusLabel, displayStatus, todayISO } from '../utils/ledger';
+import { isOpen, balanceOf, statusLabel, displayStatus, todayISO, pastDueLeft } from '../utils/ledger';
 
 const INITIAL_FILTER = {
   status: '', category: '', paymentMethod: '', sortBy: 'due_date', sortDir: 'asc'
@@ -99,8 +99,8 @@ const ListView = ({ bills, selectedBill, onBillClick }) => {
               <div className="bill-card-body">
                 <p className="amount">
                   {fmt(isOpen(bill) ? balanceOf(bill) : bill.amount)}
-                  {isOpen(bill) && bill.past_due_amount > 0 && (
-                    <span className="pastdue-chip">{fmt(bill.past_due_amount)} past due</span>
+                  {pastDueLeft(bill) > 0.005 && (
+                    <span className="pastdue-chip">{fmt(pastDueLeft(bill))} past due</span>
                   )}
                 </p>
                 <p className="due-date">Due: {new Date(bill.due_date + 'T00:00:00').toLocaleDateString()}</p>

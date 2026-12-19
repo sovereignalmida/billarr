@@ -143,7 +143,7 @@ class NotificationService {
         const daysUntil = this.getDaysUntilDue(bill.due_date);
 
         // A carried-over balance escalates to the twice-daily cadence from 3 days out.
-        const cadenceDays = bill.past_due_amount > 0 && daysUntil > 0 && daysUntil <= 3 ? Math.min(daysUntil, 2) : daysUntil;
+        const cadenceDays = bill.past_due_remaining > 0.005 && daysUntil > 0 && daysUntil <= 3 ? Math.min(daysUntil, 2) : daysUntil;
         if (this.shouldNotifyNow(cadenceDays, bill.last_notified_at)) {
           console.log(`📤 Sending: ${bill.vendor} (${daysUntil >= 0 ? daysUntil + ' days away' : 'OVERDUE ' + Math.abs(daysUntil) + ' days'})`);
           await this.sendNotification(bill, settings, daysUntil);
@@ -180,7 +180,9 @@ class NotificationService {
         // Only open cycles. Rolled-over bills are excluded, so an account that
         // has fallen behind produces one reminder for its whole balance.
         `SELECT b.*,
-                b.amount - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0) AS balance
+                b.amount - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0) AS balance,
+                MAX(0, COALESCE(b.past_due_amount, 0)
+                       - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0)) AS past_due_remaining
          FROM bills b
          WHERE b.status IN ('pending', 'overdue', 'partial')
          ORDER BY b.due_date ASC`,
@@ -194,7 +196,7 @@ class NotificationService {
               // Include overdue bills up to 30 days
               if (daysUntil < 0 && daysUntil >= -30) return true;
               // Past-due balances get a wider window (at least 3 days)
-              const window = bill.past_due_amount > 0 ? Math.max(bill.reminder_days, 3) : bill.reminder_days;
+              const window = bill.past_due_remaining > 0.005 ? Math.max(bill.reminder_days, 3) : bill.reminder_days;
               return daysUntil >= 0 && daysUntil <= window;
             });
             resolve(billsToNotify);
@@ -275,7 +277,7 @@ class NotificationService {
     }
 
     const amountDue = bill.balance != null ? parseFloat(bill.balance) : parseFloat(bill.amount);
-    const pastDue = parseFloat(bill.past_due_amount || 0);
+    const pastDue = parseFloat(bill.past_due_remaining ?? bill.past_due_amount ?? 0);
     const paid = parseFloat(bill.amount) - amountDue;
 
     return `💰 *Bill Reminder*\n\n` +

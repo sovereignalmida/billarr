@@ -23,6 +23,8 @@ function monthlyEquivalent(amount, recurring) {
 const CHARGES = `COALESCE(b.cycle_charges, b.amount - COALESCE(b.past_due_amount, 0))`;
 const BALANCE = `(b.amount - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0))`;
 const OPEN = `b.status IN ('pending', 'overdue', 'partial')`;
+// Past-due portion still unpaid: payments clear the oldest debt first.
+const PAST_DUE_LEFT = `MAX(0, COALESCE(b.past_due_amount, 0) - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0))`;
 
 /** Round money fields to cents so float noise never reaches the UI. */
 function cents(row) {
@@ -103,12 +105,12 @@ class ReportService {
 
   /** Balances carried forward from missed cycles, across all open bills. */
   async _pastDue() {
-    return dbGet(
+    return cents(await dbGet(
       this.db,
-      `SELECT COALESCE(SUM(b.past_due_amount), 0)                         AS total,
-              COUNT(DISTINCT CASE WHEN b.past_due_amount > 0 THEN b.account_id END) AS account_count
+      `SELECT COALESCE(SUM(${PAST_DUE_LEFT}), 0)                          AS total,
+              COUNT(DISTINCT CASE WHEN ${PAST_DUE_LEFT} > 0.005 THEN b.account_id END) AS account_count
        FROM bills b WHERE ${OPEN}`
-    );
+    ));
   }
 
   async _categoryBreakdown() {

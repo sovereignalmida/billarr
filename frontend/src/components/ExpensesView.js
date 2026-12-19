@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { MONTH_NAMES, advanceDate, fmt } from '../utils/dates';
-import { cycleCharges, statusLabel, isOpen } from '../utils/ledger';
+import { cycleCharges, statusLabel, pastDueLeft } from '../utils/ledger';
 
 // Totals use each cycle's own charges, so a balance carried into a later bill
 // isn't counted again in that later month.
@@ -204,8 +204,8 @@ const ExpensesView = ({ bills }) => {
                         ? <span className="status-badge projected">projected</span>
                         : <span className={`status-badge ${bill.status}`}>{statusLabel(bill.status)}</span>
                       }
-                      {!bill._projected && isOpen(bill) && bill.past_due_amount > 0 && (
-                        <span className="pastdue-chip">+{fmt(bill.past_due_amount)} past due</span>
+                      {!bill._projected && pastDueLeft(bill) > 0.005 && (
+                        <span className="pastdue-chip">+{fmt(pastDueLeft(bill))} past due</span>
                       )}
                     </div>
                   </div>
