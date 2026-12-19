@@ -287,8 +287,8 @@ class AccountService {
       this.db,
       `INSERT INTO bills (vendor, amount, due_date, account_info, payment_method, category, notes, recurring,
                           reminder_days, auto_renew, cancellation_url, status, account_id, statement_id,
-                          past_due_amount, cycle_charges)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+                          past_due_amount, cycle_charges, on_hold)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`,
       [
         f.vendor ?? account.vendor, round2(f.amount), f.due_date,
         f.account_info !== undefined ? f.account_info : account.account_info,
@@ -299,6 +299,7 @@ class AccountService {
         f.cancellation_url !== undefined ? f.cancellation_url : account.cancellation_url,
         account.id, f.statement_id ?? null, round2(f.past_due_amount || 0),
         f.cycle_charges == null ? round2(f.amount) : round2(f.cycle_charges),
+        f.on_hold ? 1 : 0,
       ]
     );
     return this.getBill(lastID);
@@ -444,6 +445,7 @@ class AccountService {
 
     const latest = await this._latestCycle(accountId);
     if (!latest) return null;
+    if (latest.on_hold) return null; // paused: no new cycles until resumed
 
     const isOpen = OPEN_STATUSES.includes(latest.status);
     let nextDue = nextDueDateStr(latest.due_date, account.recurring);
@@ -596,7 +598,7 @@ class AccountService {
       account_info: data.account_info || null, payment_method: data.payment_method || null,
       category: data.category || null, notes: data.notes || null, recurring,
       reminder_days: data.reminder_days ?? 3, auto_renew: data.auto_renew,
-      cancellation_url: data.cancellation_url || null,
+      cancellation_url: data.cancellation_url || null, on_hold: !!data.on_hold,
     };
 
     const open = recurring !== 'none' && account.recurring !== 'none' ? await this._openBills(account.id) : [];
@@ -616,10 +618,12 @@ class AccountService {
       await dbRun(
         this.db,
         `UPDATE bills SET vendor = ?, amount = ?, cycle_charges = ?, due_date = ?, account_info = ?, payment_method = ?,
-                category = ?, notes = ?, recurring = ?, reminder_days = ?, auto_renew = ?, cancellation_url = ?
+                category = ?, notes = ?, recurring = ?, reminder_days = ?, auto_renew = ?, cancellation_url = ?,
+                on_hold = ?
          WHERE id = ?`,
         [fields.vendor, amount, charges, fields.due_date, fields.account_info, fields.payment_method, fields.category,
-         fields.notes, recurring, fields.reminder_days, fields.auto_renew ? 1 : 0, fields.cancellation_url, latestOpen.id]
+         fields.notes, recurring, fields.reminder_days, fields.auto_renew ? 1 : 0, fields.cancellation_url,
+         fields.on_hold ? 1 : 0, latestOpen.id]
       );
       bill = await this._refreshBillStatus(latestOpen.id);
       await this._gcalUpdate(bill);
@@ -691,13 +695,16 @@ class AccountService {
     const { changes } = await dbRun(
       this.db,
       `UPDATE bills SET vendor = ?, amount = ?, due_date = ?, account_info = ?, payment_method = ?, category = ?,
-              notes = ?, recurring = ?, reminder_days = ?, auto_renew = ?, cancellation_url = ?
+              notes = ?, recurring = ?, reminder_days = ?, auto_renew = ?, cancellation_url = ?,
+              on_hold = ?, snoozed_until = ?
        WHERE id = ?`,
       [
         data.vendor, round2(data.amount), data.due_date, data.account_info || null, data.payment_method || null,
         data.category || null, data.notes || null, recurring, data.reminder_days ?? existing.reminder_days ?? 3,
         (data.auto_renew ?? existing.auto_renew) ? 1 : 0,
         data.cancellation_url !== undefined ? data.cancellation_url : existing.cancellation_url,
+        (data.on_hold !== undefined ? data.on_hold : existing.on_hold) ? 1 : 0,
+        (data.snoozed_until !== undefined ? data.snoozed_until : existing.snoozed_until) || null,
         id,
       ]
     );

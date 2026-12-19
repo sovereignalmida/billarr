@@ -43,7 +43,8 @@ function buildMonthData(bills, targetYear) {
     if (!cur || b.due_date > cur.due_date) newestByAccount.set(key, b);
   });
   [...newestByAccount.values()]
-    .filter(b => b.recurring && b.recurring !== 'none')
+    // Paused series: no future projections until resumed.
+    .filter(b => b.recurring && b.recurring !== 'none' && !b.on_hold)
     .forEach(bill => {
       getYearOccurrences(bill.due_date, bill.recurring, targetYear).forEach(date => {
         if (date <= today) return; // only project future dates

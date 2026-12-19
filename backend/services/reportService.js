@@ -202,7 +202,9 @@ class ReportService {
                 SELECT ${CHARGES} FROM bills b
                 WHERE b.account_id = a.id AND b.status != 'rolled_over'
                 ORDER BY b.due_date DESC LIMIT 1)) AS amount,
-              (SELECT MIN(b.due_date) FROM bills b WHERE b.account_id = a.id AND ${OPEN}) AS due_date
+              (SELECT MIN(b.due_date) FROM bills b WHERE b.account_id = a.id AND ${OPEN}) AS due_date,
+              COALESCE((SELECT b.on_hold FROM bills b WHERE b.account_id = a.id
+                        ORDER BY b.due_date DESC, b.id DESC LIMIT 1), 0) AS on_hold
        FROM accounts a
        WHERE a.archived = 0 AND a.recurring != 'none'
        ORDER BY a.name COLLATE NOCASE ASC`

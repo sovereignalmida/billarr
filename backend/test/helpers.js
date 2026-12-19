@@ -17,7 +17,7 @@ const quiet = (fn) => async (...args) => {
 
 /**
  * Fresh in-memory database. `legacyBills` are inserted after the pre-ledger
- * migrations (001–008) and before 009/010, simulating an upgrade.
+ * migrations (001–011) and before 012/013, simulating an upgrade.
  */
 const makeDb = quiet(async ({ legacyBills = [] } = {}) => {
   const db = new sqlite3.Database(':memory:');
@@ -26,7 +26,7 @@ const makeDb = quiet(async ({ legacyBills = [] } = {}) => {
 
   await dbRun(db, `CREATE TABLE migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL,
                    applied_at DATETIME DEFAULT CURRENT_TIMESTAMP)`);
-  const ledgerStart = MIGRATIONS.findIndex((m) => m.name.startsWith('009'));
+  const ledgerStart = MIGRATIONS.findIndex((m) => m.name.startsWith('012'));
   for (const m of MIGRATIONS.slice(0, ledgerStart)) {
     for (const sql of m.sql) await dbRun(db, sql);
     await dbRun(db, 'INSERT INTO migrations (name) VALUES (?)', [m.name]);

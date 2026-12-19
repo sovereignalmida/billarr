@@ -15,6 +15,137 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Past due on the dashboard, list, calendar and reminders** — Telegram reminders say "includes $X past due" and escalate as the due date nears
 - **Upgrade dry run** — `npm run migrate:dry-run -- /path/to/bills.db` previews which unpaid bills will be merged, without modifying the database
 - **Backend tests** — `npm test` in `backend/` (node:test, no new dependencies)
+
+### Changed
+- **Upgrade migration**: existing bills are grouped into accounts by vendor + account info, paid bills become payment records, and several unpaid bills for one recurring account are merged into the newest one
+- Fixed-amount recurring accounts open their next bill when the current one is paid, or 14 days before the next due date if it's still unpaid (previously only when marked paid)
+- Bill statuses gain `partial` and `rolled_over`; rolled-over bills are hidden from the calendar and list by default
+- Reports: "billed" counts each bill's own charges (not carried balances), "paid" counts payments by the date they were made
+- `/api/backup` now returns `{ version: 2, bills, accounts, statements, payments }` instead of a bare bills array
+- Monthly recurrence clamps to month end (Jan 31 → Feb 28, not Mar 3)
+- Pause (`on_hold`) and snooze work per bill as before; a paused account opens no new cycles, and the Telegram bot treats rolled-over bills as settled and shows what is left to pay
+- Migrations are `012_accounts_statements_payments` and `013_backfill_accounts`, after `009`-`011` from 2.2.x
+
+---
+
+## [2.2.3] - 2026-07-15
+
+### Fixed
+- **A transient DB error during the 2.2.2 role check logged users out.** `requireAuth`'s new
+  role re-check returned 401 for *any* lookup failure — including a momentary `SQLITE_BUSY` or a
+  timed-out (wedged) callback — and the frontend treats any 401 as "your session is invalid,"
+  clearing the stored token. A transient failure is not proof the token is bad, so lookup errors
+  now return 503 (frontend just shows an error, no forced logout); 401 is reserved for a
+  confirmed-missing user or a genuinely invalid token.
+- **Admin routes did the DB role check twice per request.** The global `/api` middleware
+  (`server.js`) already runs `requireAuth` on every request, populating `req.user` with a
+  freshly-checked role; `requireAdmin` was calling `requireAuth` again on top of that, doubling the
+  DB round trip (and doubling the failure surface) for every admin action. It now reuses
+  `req.user` when the global guard has already set it, and only falls back to running `requireAuth`
+  itself if that's ever not the case.
+- **The 5s role-lookup timeout left its timer running on the normal (fast) path.** `Promise.race`
+  doesn't cancel the loser, so every successful, fast role check still left a 5-second timer
+  scheduled and its closure retained — unnecessary timer/memory pressure at request volume, given
+  this now runs on every authenticated request. The timeout is now cleared as soon as the lookup
+  settles either way.
+
+All three caught by an independent Codex review of the 2.2.2 commit — see `CLAUDE.md`, which now
+makes that review a standing step for security-relevant work on this repo, not a one-off ask.
+
+---
+
+## [2.2.2] - 2026-07-15
+
+### Security
+- **Deleted or demoted users no longer keep access via their old token.** The DB-verified role
+  check added in 2.2.1 only covered `requireAdmin`. `requireAuth` — which gates nearly every other
+  `/api` route — still trusted the JWT's embedded claims with no DB lookup, so a deleted or demoted
+  user's token (30-day expiry) kept granting full non-admin access. `requireAuth` now re-checks the
+  user's current role on every request; a missing user row (deleted account) now 401s immediately
+  instead of staying valid for up to a month. `requireAdmin` reuses this freshly-checked role
+  instead of doing its own separate DB lookup.
+
+### Fixed
+- **Role-lookup failures no longer look identical to "not an admin."** A transient DB error (e.g.
+  `SQLITE_BUSY`) during the role check used to be silently swallowed and reported as a bare 403,
+  indistinguishable from a real permission denial. It's now logged, and a role lookup that never
+  resolves (a wedged DB callback) times out after 5s instead of hanging the request forever.
+- **Frontend admin badge/controls no longer go stale after a demotion.** The role check only
+  happened once, at login — a demoted admin kept seeing (and clicking on) admin-only controls that
+  silently 403'd. The frontend now re-fetches `/api/auth/me` every 60s while logged in via JWT to
+  keep the displayed role in sync with the backend's live check.
+
+---
+
+## [2.2.1] - 2026-07-15
+
+### Security
+- **Admin authorization no longer trusts a JWT's embedded role claim.** `requireAdmin` previously
+  decided admin access purely from the `role` field baked into the token at sign-time, with no
+  database check. A token issued while a user was admin kept granting admin forever, even after
+  that user was demoted or deleted, and would have granted admin to anyone holding a token forged
+  with a leaked signing secret. It now re-checks the user's current role in the database
+  (`authService.getUserRole()`) on every admin-gated request.
+- **Backend port no longer published to the LAN by default.** `docker-compose.example.yml`'s
+  backend service now binds `127.0.0.1:3001:3001` instead of `3001:3001` — the frontend already
+  reaches the backend over Docker's internal network (`frontend/nginx.conf`), so nothing legitimate
+  needs the host-level port exposed beyond localhost. Reduces exposure for the unauthenticated
+  first-run `/api/auth/setup` endpoint in particular.
+
+---
+
+## [2.2.0] - 2026-07-14
+
+### Added
+- **Snooze a bill from Telegram** — `😴 1d`/`3d`/`5d` buttons on reminder messages, plus `/snooze <vendor> [days]` (default 1 day). Silences reminders for that one bill for the given number of days without touching its status, due date, or (for recurring bills) the series — it just expires on its own, nothing to remember to undo.
+
+### Fixed
+- **`Hold` didn't actually stop reminders for the bill you held** — `on_hold` only affected future recurring projections; the reminder scheduler (`getBillsNeedingReminders`) never checked it, so a held bill kept nagging you. Now held (and snoozed) bills are excluded from the reminder check entirely.
+
+---
+
+## [2.1.1] - 2026-07-14
+
+### Fixed
+- **Telegram webhook 405** — `billarr.casaalmida.com`-style deployments serve the public domain through the frontend's nginx container, which only proxied `/api` and `/health` to the backend. `/telegram/webhook` fell through to the SPA catch-all, which rejects any non-GET method with 405, so bot commands and button taps never reached the backend. Added the missing `location /telegram/webhook` proxy rule to `frontend/nginx.conf`.
+
+---
+
+## [2.1.0] - 2026-07-14
+
+### Added
+- **Two-way Telegram bot** — new `TelegramBotService` owns all Telegram I/O (previously push-only via `notificationService.js`)
+- **Inline buttons on reminder messages** — "✅ Mark Paid" / "⏸ Hold", wired to the same `BillService.update()` the web UI uses
+- **Slash commands** — `/start`, `/help`, `/due`, `/overdue`, `/summary`, `/paid <vendor>`, `/hold <vendor>`, `/resume <vendor>`
+- **Auto chat-ID capture** — sending `/start` saves your chat ID automatically; no more manually looking it up via @userinfobot
+- **Webhook-based delivery** — `POST /telegram/webhook` (outside the `/api` JWT gate, like `/health`), gated by a per-install secret token Telegram echoes back on every call. Auto-registered against Telegram whenever a bot token is saved in Settings, if `PUBLIC_URL` is set.
+- New `PUBLIC_URL` environment variable — the externally-reachable URL Billarr registers with Telegram for the webhook
+
+### Changed
+- Outbound Telegram messages switched from Markdown to HTML `parse_mode`, fixing a real bug where vendor names containing `_`, `*`, `(`, etc. could fail to send (Markdown v1 requires escaping those characters; HTML only needs `&`/`<`/`>`)
+
+---
+
+## [2.0.2] - 2026-07-14
+
+### Added
+- **`on_hold` flag for recurring bills** — pause a recurring series (e.g. a subscription you've paused) without deleting it or losing its history. While held, the calendar and expenses-rollup projections stop generating future occurrences, and paying the bill no longer auto-creates its successor. Toggle from the bill edit form.
+
+### Fixed
+- **Dashboard "Recurring Bills" table listed every historical instance of a vendor**, not just the current one — same root cause as the [2.0.1] expenses-rollup bug (`reportService.js`'s subscriptions query wasn't narrowed to the latest row per vendor+recurring series).
+
+---
+
+## [2.0.1] - 2026-07-14
+
+### Fixed
+- **Duplicate projected recurring bills in the expenses rollup and calendar view** — every historical instance of a recurring bill (each paid month leaves behind a new row) was independently seeding its own forward projection, so a vendor paid monthly for 6 months would show up to 6 duplicate projected entries in a future month. Now only the most recent row per vendor+recurring series seeds projections.
+
+---
+
+## [2.0.0] - 2026-07-13
+
+### Added
 - **Dashboard view** — summary cards, 6-month spend trend bars, category breakdown chart, subscription table, price change history
 - **Subscription management** — `auto_renew` flag and `cancellation_url` per recurring bill; shown in BillForm when recurring is set
 - **Monthly-equivalent normalisation** — weekly/quarterly/annual bills converted to $/month equivalent in the dashboard
@@ -25,14 +156,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **User management** (admin) — create, edit role, and delete users from Settings
 - **Custom categories and payment methods** — create new entries inline from the bill form
 - **Annual Expenses view** — 12-month grid with recurring bill projections, paid/pending bars, drill-down, and CSV export
+- **Semver-tagged GHCR releases** — tagging `v*.*.*` now also publishes `{major}`, `{major}.{minor}`, and the full version as image tags, alongside the existing `latest`/`sha-` tags, so deployments can pin a stable version
+- **`docker-compose.dev.yml`** — isolated local dev/build loop (separate containers, ports, and data directory) that runs safely alongside a production instance
 
 ### Changed
-- **Upgrade migration**: existing bills are grouped into accounts by vendor + account info, paid bills become payment records, and several unpaid bills for one recurring account are merged into the newest one
-- Fixed-amount recurring accounts open their next bill when the current one is paid, or 14 days before the next due date if it's still unpaid (previously only when marked paid)
-- Bill statuses gain `partial` and `rolled_over`; rolled-over bills are hidden from the calendar and list by default
-- Reports: "billed" counts each bill's own charges (not carried balances), "paid" counts payments by the date they were made
-- `/api/backup` now returns `{ version: 2, bills, accounts, statements, payments }` instead of a bare bills array
-- Monthly recurrence clamps to month end (Jan 31 → Feb 28, not Mar 3)
 - Migrations extracted from `server.js` into `backend/db/migrations.js`
 - CSV helpers extracted into `backend/utils/csv.js`
 - Category and payment method routes now delegate to `CategoryService` / `PaymentMethodService`
@@ -66,5 +193,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-[Unreleased]: https://github.com/sovereignalmida/billarr/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/sovereignalmida/billarr/compare/v2.2.1...HEAD
+[2.2.1]: https://github.com/sovereignalmida/billarr/compare/v2.2.0...v2.2.1
+[2.2.0]: https://github.com/sovereignalmida/billarr/compare/v2.1.1...v2.2.0
+[2.1.1]: https://github.com/sovereignalmida/billarr/compare/v2.1.0...v2.1.1
+[2.1.0]: https://github.com/sovereignalmida/billarr/compare/v2.0.2...v2.1.0
+[2.0.2]: https://github.com/sovereignalmida/billarr/compare/v2.0.1...v2.0.2
+[2.0.1]: https://github.com/sovereignalmida/billarr/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/sovereignalmida/billarr/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/sovereignalmida/billarr/releases/tag/v1.0.0

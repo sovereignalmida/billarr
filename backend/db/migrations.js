@@ -98,8 +98,20 @@ const MIGRATIONS = [
     ]
   },
   {
+    name: '009_add_on_hold',
+    sql: [`ALTER TABLE bills ADD COLUMN on_hold INTEGER DEFAULT 0`]
+  },
+  {
+    name: '010_telegram_webhook_secret',
+    sql: [`ALTER TABLE settings ADD COLUMN telegram_webhook_secret TEXT`]
+  },
+  {
+    name: '011_add_snoozed_until',
+    sql: [`ALTER TABLE bills ADD COLUMN snoozed_until TEXT`]
+  },
+  {
     // Accounts / statements / payments ledger. See docs/specs/accounts-and-email-ingest.md
-    name: '009_accounts_statements_payments',
+    name: '012_accounts_statements_payments',
     sql: [
       `CREATE TABLE IF NOT EXISTS accounts (
         id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -163,7 +175,7 @@ const MIGRATIONS = [
   },
   {
     // Turn existing bill rows into accounts + payments and collapse unpaid pile-ups.
-    name: '010_backfill_accounts',
+    name: '013_backfill_accounts',
     sql: [],
     run: (db) => require('./accountBackfill').backfillAccounts(db, { log: console.log })
   }

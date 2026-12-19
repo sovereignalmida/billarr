@@ -3,7 +3,7 @@
 **Status:** Phase 1 implemented (branch `feat/accounts-phase1`); Phases 2–4 draft · **Date:** 2026-12-19 · **Owner:** calm108
 
 > **As built (Phase 1).** Where the implementation differs from the text below, this list wins:
-> - Migrations are `009_accounts_statements_payments` (schema) and `010_backfill_accounts` (data). Phase 2's `inbound_messages` becomes `011`.
+> - Migrations are `012_accounts_statements_payments` (schema) and `013_backfill_accounts` (data), after main's `009_add_on_hold`, `010_telegram_webhook_secret` and `011_add_snoozed_until`. Phase 2's `inbound_messages` becomes `014`.
 > - Extra columns: `accounts.account_info` (free text, as on bills), `bills.cycle_charges` (the cycle's own charges, used by reports), `payments.split_of` (one payment applied across several bills is stored as split rows).
 > - Payment logic lives in `AccountService` (no separate `paymentService.js`). Payment `source` adds `quick` for one-click "mark paid".
 > - **R1 applies to recurring accounts only.** One-off accounts (e.g. separate medical invoices from one provider) may have several open bills.
