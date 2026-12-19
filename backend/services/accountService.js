@@ -173,10 +173,20 @@ class AccountService {
     return { ...account, bills: bills.map(decorateBill), statements, payments };
   }
 
+  /**
+   * Match vendor + account info to an account. A blank account info falls back
+   * to the vendor's only account, so a bill typed without the account number
+   * still lands on the existing ledger instead of starting a duplicate.
+   */
   async findMatching(vendor, accountInfo) {
     const key = accountKey(vendor, accountInfo);
     const rows = await dbAll(this.db, 'SELECT * FROM accounts WHERE archived = 0 ORDER BY id');
-    return rows.find((a) => accountKey(a.vendor, a.account_info) === key) || null;
+    const exact = rows.find((a) => accountKey(a.vendor, a.account_info) === key);
+    if (exact) return exact;
+    if (String(accountInfo || '').trim()) return null;
+    const vendorKey = accountKey(vendor, '');
+    const sameVendor = rows.filter((a) => accountKey(a.vendor, '') === vendorKey);
+    return sameVendor.length === 1 ? sameVendor[0] : null;
   }
 
   // ─── Account CRUD ──────────────────────────────────────────────────────────

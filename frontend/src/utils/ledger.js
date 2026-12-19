@@ -12,6 +12,21 @@ export function accountKey(vendor, accountInfo) {
   return `${String(vendor || '').trim().toLowerCase()}|${String(accountInfo || '').trim().toLowerCase()}`;
 }
 
+/**
+ * The account a bill form entry belongs to. Mirrors AccountService.findMatching:
+ * exact vendor + account info first, and a blank account info falls back to
+ * the vendor's only account.
+ */
+export function findAccountFor(accounts, vendor, accountInfo) {
+  const key = accountKey(vendor, accountInfo);
+  const live = accounts.filter((a) => !a.archived);
+  const exact = live.find((a) => accountKey(a.vendor, a.account_info) === key);
+  if (exact) return exact;
+  if (String(accountInfo || '').trim()) return null;
+  const sameVendor = live.filter((a) => accountKey(a.vendor, '') === accountKey(vendor, ''));
+  return sameVendor.length === 1 ? sameVendor[0] : null;
+}
+
 /** Charges that belong to this cycle alone (excludes balance carried in). */
 export function cycleCharges(bill) {
   if (bill.cycle_charges != null) return Number(bill.cycle_charges);

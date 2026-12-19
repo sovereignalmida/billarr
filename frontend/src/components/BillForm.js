@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../utils/apiFetch';
 import { fmt, formatDueDate } from '../utils/dates';
-import { accountKey } from '../utils/ledger';
+import { findAccountFor } from '../utils/ledger';
 import './BillForm.css';
 
 const daysApart = (a, b) => Math.abs(Math.round((Date.parse(a) - Date.parse(b)) / 86400000));
@@ -91,9 +91,11 @@ const BillForm = ({ bill, onSave, onCancel }) => {
   }, []);
 
   // New bill for an account that already has an unpaid bill: ask how they relate.
-  const matchedAccount = !bill && formData.recurring !== 'none'
-    ? accounts.find((a) => accountKey(a.vendor, a.account_info) === accountKey(formData.vendor, formData.account_info)
-        && a.recurring !== 'none' && a.open_bills.length > 0)
+  const candidate = !bill && formData.recurring !== 'none'
+    ? findAccountFor(accounts, formData.vendor, formData.account_info)
+    : null;
+  const matchedAccount = candidate && candidate.recurring !== 'none' && candidate.open_bills.length > 0
+    ? candidate
     : null;
   const openBill = matchedAccount ? matchedAccount.open_bills[matchedAccount.open_bills.length - 1] : null;
   const autoMode = openBill && formData.due_date && daysApart(openBill.due_date, formData.due_date) <= 10 ? 'replace' : 'new';
