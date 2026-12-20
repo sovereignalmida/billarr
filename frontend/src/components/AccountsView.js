@@ -113,6 +113,7 @@ const AccountsView = ({ onOpenAccount, onAuthError, refreshKey, onChanged }) => 
                 <div className={`account-card-due ${overdue ? 'danger' : ''}`}>{dueText(a)}</div>
                 <div className="account-card-tags">
                   {a.past_due > 0 && <span className="tag-pastdue">{fmt(a.past_due)} past due</span>}
+                  {a.at_risk ? <span className="tag-pastdue" title="A past-due or disconnection notice arrived by email">At risk</span> : null}
                   {a.open_bills.some((b) => b.status === 'partial') && <span className="tag-mode">partly paid</span>}
                   <span className="tag-mode">{a.billing_mode === 'statement' ? 'statements' : a.recurring === 'none' ? 'one-off' : a.recurring}</span>
                   {a.archived ? <span className="tag-mode">archived</span> : null}

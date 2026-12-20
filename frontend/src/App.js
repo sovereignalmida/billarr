@@ -9,6 +9,7 @@ import ExpensesView from './components/ExpensesView';
 import Dashboard from './components/Dashboard';
 import AccountsView from './components/AccountsView';
 import AccountDetail from './components/AccountDetail';
+import InboxView from './components/InboxView';
 import { apiFetch, clearAuth } from './utils/apiFetch';
 import './App.css';
 
@@ -21,6 +22,7 @@ function App() {
   const [view, setView] = useState('calendar');
   const [openAccountId, setOpenAccountId] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [inboxCount, setInboxCount] = useState(0);
   const [error, setError] = useState(null);
   const [theme, setTheme] = useState(() => localStorage.getItem('billarr-theme') || 'light');
 
@@ -78,11 +80,26 @@ function App() {
     if (authStatus && !needsLogin) fetchBills();
   }, [authStatus, needsLogin, fetchBills]);
 
+  const fetchInboxCount = useCallback(() => {
+    apiFetch(`${API_URL}/api/inbox/count`)
+      .then((c) => setInboxCount(c.needs_review || 0))
+      .catch(() => {});
+  }, [API_URL]);
+
+  // New bill emails arrive in the background: keep the badge current.
+  useEffect(() => {
+    if (!authStatus || needsLogin) return;
+    fetchInboxCount();
+    const interval = setInterval(fetchInboxCount, 60000);
+    return () => clearInterval(interval);
+  }, [authStatus, needsLogin, fetchInboxCount]);
+
   // Something in the ledger changed (payment, statement, rollover): reload views.
   const handleLedgerChanged = useCallback(() => {
     fetchBills();
+    fetchInboxCount();
     setRefreshKey((k) => k + 1);
-  }, [fetchBills]);
+  }, [fetchBills, fetchInboxCount]);
 
   // Periodically re-sync currentUser.role — the backend now re-checks role
   // from the DB on every request, but the frontend only learns the role at
@@ -177,6 +194,13 @@ function App() {
             <button className={`view-toggle ${view === 'accounts' ? 'active' : ''}`} onClick={() => setView('accounts')}>
               Accounts
             </button>
+            <button
+              className={`view-toggle ${view === 'inbox' ? 'active' : ''}`}
+              onClick={() => setView('inbox')}
+              aria-label={inboxCount ? `Inbox, ${inboxCount} to review` : 'Inbox'}
+            >
+              Inbox{inboxCount > 0 && <span className="nav-badge">{inboxCount}</span>}
+            </button>
             <button className={`view-toggle ${view === 'expenses' ? 'active' : ''}`} onClick={() => setView('expenses')}>
               Expenses
             </button>
@@ -219,6 +243,8 @@ function App() {
           <ExpensesView bills={bills} />
         ) : view === 'dashboard' ? (
           <Dashboard onAuthError={handleAuthError} refreshKey={refreshKey} />
+        ) : view === 'inbox' ? (
+          <InboxView onAuthError={handleAuthError} onChanged={handleLedgerChanged} refreshKey={refreshKey} />
         ) : view === 'accounts' ? (
           <AccountsView
             onOpenAccount={handleOpenAccount}

@@ -216,6 +216,61 @@ const MIGRATIONS = [
     name: '015_statements_absorbed_balance',
     sql: [],
     run: (db) => ensureAccountColumns(db),
+  },
+  {
+    // Email ingest (Phase 2). See docs/specs/accounts-and-email-ingest.md §6
+    name: '016_inbound_messages',
+    sql: [
+      `CREATE TABLE IF NOT EXISTS inbound_messages (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        message_id      TEXT UNIQUE NOT NULL,
+        from_address    TEXT NOT NULL,
+        from_domain     TEXT NOT NULL,
+        from_name       TEXT,
+        original_from   TEXT,
+        subject         TEXT,
+        received_at     DATETIME NOT NULL,
+        raw_path        TEXT NOT NULL,
+        text_excerpt    TEXT,
+        has_attachments INTEGER DEFAULT 0,
+        account_id      INTEGER REFERENCES accounts(id),
+        kind            TEXT,
+        suggestion_json TEXT,
+        state           TEXT NOT NULL DEFAULT 'new',
+        extraction_json TEXT,
+        confidence      REAL,
+        error           TEXT,
+        applied_ref     TEXT,
+        created_at      DATETIME DEFAULT CURRENT_TIMESTAMP
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_inbound_state ON inbound_messages(state, received_at)`,
+      `CREATE TABLE IF NOT EXISTS account_senders (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id  INTEGER NOT NULL REFERENCES accounts(id),
+        pattern     TEXT NOT NULL,
+        trusted     INTEGER NOT NULL DEFAULT 0,
+        created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (pattern, account_id)
+      )`,
+      // Kept apart from \`settings\`, which GET /api/settings returns whole.
+      `CREATE TABLE IF NOT EXISTS ingest_settings (
+        id                    INTEGER PRIMARY KEY CHECK (id = 1),
+        enabled               INTEGER NOT NULL DEFAULT 0,
+        imap_host             TEXT,
+        imap_port             INTEGER NOT NULL DEFAULT 993,
+        imap_tls              INTEGER NOT NULL DEFAULT 1,
+        imap_user             TEXT,
+        imap_password_enc     TEXT,
+        imap_folder           TEXT NOT NULL DEFAULT 'INBOX',
+        imap_processed_folder TEXT,
+        poll_minutes          INTEGER NOT NULL DEFAULT 10,
+        last_poll_at          DATETIME,
+        last_error            TEXT,
+        last_notified_at      DATETIME
+      )`,
+      `INSERT OR IGNORE INTO ingest_settings (id) VALUES (1)`,
+      `ALTER TABLE accounts ADD COLUMN at_risk INTEGER NOT NULL DEFAULT 0`,
+    ]
   }
 ];
 

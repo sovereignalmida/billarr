@@ -25,6 +25,9 @@ services:
       # Set to your public HTTPS URL to enable the Telegram bot's two-way
       # features (buttons, slash commands) — see TELEGRAM_SETUP.md:
       # - PUBLIC_URL=https://billarr.yourdomain.com
+      # Needed only for email ingest (encrypts the mailbox password); 16+ characters.
+      # Generate with: openssl rand -hex 32. Keep it: changing it means re-entering the password.
+      # - BILLARR_SECRET_KEY=change-this-to-a-long-random-string
       # Only needed if your frontend is reachable at a non-default URL:
       # - CORS_ORIGIN=http://localhost:8080
     restart: unless-stopped

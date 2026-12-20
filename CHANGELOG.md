@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Email ingest (Phase 2 of accounts & email ingest)**: Billarr checks an IMAP mailbox you forward bill emails to and puts them in a new **Inbox** for review. Nothing changes a balance until you apply it. See `EMAIL_INGEST.md`
+- **Inbox view**: emails grouped as To review, Unmatched, Applied, Ignored and Errors, with a count badge in the nav. Each email shows the matched account, what kind of email it looks like (bill/statement, payment, past-due notice) and the amount and due date it found, pre-filled in the statement or payment form
+- **Sender rules**: link an email to an account once and later mail from that address (or domain) matches on its own. Hand-forwarded emails match on the original sender. Rules are listed and removable on the account page
+- **English and Portuguese** bill emails: amounts like €1.234,56 and dates like 05/01/2027 or "5 de janeiro de 2027"
+- **Upload .eml**: drop saved emails into the Inbox without setting up a mailbox
+- **At-risk accounts**: applying a past-due or disconnection notice marks the account "At risk" on the Accounts list, the account page and in Telegram reminders, until a statement or payment applied from the Inbox leaves nothing past due, or you clear it
+- **Telegram**: one batched "N bill emails to review" message per mailbox check
+- Admin **Settings → Email** tab: server, login, folder, where to move handled mail, how often to check, Test connection and Check now
+
+### Changed
+- **Backend image now runs Node 22** (`node:22-alpine`, was Node 18). The email libraries need Node 20 or newer
+- The IMAP password is stored encrypted and needs a new env var, `BILLARR_SECRET_KEY` (16+ characters). It's only needed if you turn on email ingest
+- `/api/backup` is now `version: 3` and includes inbox messages and sender rules (not the raw `.eml` files, which stay in `data/inbox/`)
+
 ## [2.3.0] - 2026-12-20
 
 ### Added

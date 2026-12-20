@@ -6,13 +6,14 @@ const RECURRING = ['none', 'weekly', 'monthly', 'quarterly', 'annually'];
 const toNumberOrNull = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
 
 /** Record money sent to an account. Defaults to paying the full balance today. */
-export function PaymentForm({ account, defaultAmount, billId, onSubmit, onCancel, busy }) {
+export function PaymentForm({ account, defaultAmount, billId, onSubmit, onCancel, busy, initial = {}, submitLabel = 'Save payment' }) {
   const uid = useId();
   const [form, setForm] = useState({
     amount: defaultAmount > 0 ? defaultAmount.toFixed(2) : '',
     paid_on: todayISO(),
     payment_method: account?.payment_method || '',
     confirmation: '',
+    ...Object.fromEntries(Object.entries(initial).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)])),
   });
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -55,19 +56,20 @@ export function PaymentForm({ account, defaultAmount, billId, onSubmit, onCancel
       </p>
       <div className="form-actions">
         <button type="button" className="btn-secondary" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="btn-primary" disabled={busy}>Save payment</button>
+        <button type="submit" className="btn-primary" disabled={busy}>{submitLabel}</button>
       </div>
     </form>
   );
 }
 
 /** Copy the numbers from a vendor statement. Only dates and total due are required. */
-export function StatementForm({ onSubmit, onCancel, busy }) {
+export function StatementForm({ onSubmit, onCancel, busy, initial = {}, submitLabel = 'Save statement' }) {
   const uid = useId();
   const [more, setMore] = useState(false);
   const [form, setForm] = useState({
     statement_date: todayISO(), due_date: '', total_due: '',
     past_due_amount: '', new_charges: '', fees: '', minimum_due: '', previous_balance: '', payments_received: '',
+    ...Object.fromEntries(Object.entries(initial).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)])),
   });
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -132,7 +134,7 @@ export function StatementForm({ onSubmit, onCancel, busy }) {
       </p>
       <div className="form-actions">
         <button type="button" className="btn-secondary" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="btn-primary" disabled={busy}>Save statement</button>
+        <button type="submit" className="btn-primary" disabled={busy}>{submitLabel}</button>
       </div>
     </form>
   );

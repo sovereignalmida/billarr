@@ -29,10 +29,12 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
   const [mode, setMode] = useState(null); // 'payment' | 'statement' | 'settings'
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [senders, setSenders] = useState([]);
 
   const load = useCallback(async () => {
     try {
       setAccount(await apiFetch(`/api/accounts/${accountId}`));
+      setSenders(await apiFetch(`/api/accounts/${accountId}/senders`).catch(() => []));
     } catch (err) {
       if (err.status === 401) onAuthError?.();
       else setError(err.message);
@@ -111,6 +113,15 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
 
           {error && <div className="ledger-error">{error}</div>}
 
+          {account.at_risk ? (
+            <div className="acct-risk">
+              <span>⚠️ A past-due or disconnection notice arrived for this account.</span>
+              <button className="link-btn" onClick={() => run(() => post(`/api/accounts/${account.id}`, { at_risk: 0 }, 'PUT'))}>
+                Clear
+              </button>
+            </div>
+          ) : null}
+
           {mode === 'payment' && (
             <PaymentForm
               account={account}
@@ -183,6 +194,7 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
                           {item.past_due_amount > 0 && ` · ${fmt(item.past_due_amount)} past due`}
                           {item.new_charges != null && ` · ${fmt(item.new_charges)} new`}
                           {item.fees > 0 && ` · ${fmt(item.fees)} fees`}
+                          {item.source === 'email' && ' · from email'}
                         </span>
                       </span>
                       {isAdmin && (
@@ -206,6 +218,7 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
                         {item.payment_method && ` · ${item.payment_method}`}
                         {item.confirmation && ` · #${item.confirmation}`}
                         {item.source === 'migrated' && ' · from old “paid” status'}
+                        {item.source === 'email' && ' · from email'}
                       </span>
                     </span>
                     <button
@@ -218,6 +231,26 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
                 );
               })}
             </ul>
+          )}
+
+          {senders.length > 0 && (
+            <>
+              <h3 className="acct-history-title">Email senders</h3>
+              <p className="muted">Mail from these addresses goes to this account in the inbox.</p>
+              <ul className="acct-senders">
+                {senders.map((s) => (
+                  <li key={s.id}>
+                    <code>{s.pattern}</code>
+                    <button
+                      className="tl-delete"
+                      title="Forget this sender"
+                      aria-label={`Forget sender ${s.pattern}`}
+                      onClick={() => run(() => post(`/api/senders/${s.id}`, null, 'DELETE'))}
+                    >×</button>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </div>
       </div>

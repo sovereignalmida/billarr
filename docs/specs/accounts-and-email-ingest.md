@@ -338,6 +338,22 @@ New "Inbox" nav item with an unread count badge.
 
 New event: when new items land in `needs_review`, send one batched message ("3 bill emails to review"), at most once per poll window.
 
+### 6.7 As built
+
+Where the build differs from the plan above:
+
+- **Migration** is `016_inbound_messages` (009–015 were taken by Phase 1). `inbound_messages` also stores `from_name`, `suggestion_json` (amount, due date, statement date, currency, candidate accounts, how it matched) and `applied_ref` (the statement or payment it created). `account_senders` has `created_at`. `accounts` gains `at_risk`.
+- **Mail settings live in their own table, `ingest_settings`**, not in `settings`: `GET /api/settings` returns the whole settings row to any signed-in user, so the IMAP login stays out of it. Admin-only endpoints: `GET/PUT /api/ingest/settings`, `POST /api/ingest/test`, `POST /api/ingest/poll`. The password is AES-256-GCM encrypted with a key derived from `BILLARR_SECRET_KEY` and is never returned; the API reports only `password_set`.
+- **Polling only, no IDLE.** Every `poll_minutes` Billarr fetches up to 50 unseen messages, then marks each as `\Seen` or moves it to `imap_processed_folder`. A message that fails to store stays unseen and is retried next time.
+- **States:** a message goes straight to `needs_review` (matched or not) or `error`; "Unmatched" is `needs_review` with no account. `reopen` re-runs an `error` message through the pipeline.
+- **Kinds:** `statement`, `payment`, `past_due`, `unknown`. There is no `noise` kind yet; the user ignores those.
+- **English and Portuguese** phrase lists, money formats (`€1.234,56`, `1,234.56 EUR`, `R$`, `$`, `£`) and dates (`dd/mm/yyyy` when the email is in euros, ISO, "5 January 2027", "5 de janeiro de 2027").
+- **Manual upload:** `POST /api/inbox/upload` takes a raw `.eml` (Inbox → Upload .eml), so the pipeline can be used without a mailbox.
+- **Apply** takes `type` (`statement`, `payment`, `past_due`), the form data and, optionally, `account_id` and a sender `rule` (`address`, `domain`, `none`) to link and apply in one step. Linking a sender also links other waiting mail from that sender.
+- **At risk:** applying `past_due` sets `accounts.at_risk`; it's cleared when a statement or payment applied from the inbox leaves the account with no past due, or by hand on the account page. Telegram reminders show it.
+- **Rendering:** HTML is cleaned with `sanitize-html` (no scripts, no remote images; inline `data:` images only; links open in a new tab with `noopener noreferrer`), then shown in an iframe with `sandbox` (no scripts) and a CSP of `default-src 'none'`.
+- **Backup:** `/api/backup` (version 3) includes `inbound_messages` and `account_senders` rows. Raw `.eml` files are not in the JSON backup; they stay in `data/inbox/` with the database (directories `0700`, files `0600`).
+
 ---
 
 ## 7. Phase 3: Extraction with a model

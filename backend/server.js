@@ -2,6 +2,7 @@ const express = require('express');
 const sqlite3 = require('sqlite3').verbose();
 const cors = require('cors');
 const crypto = require('crypto');
+const path = require('path');
 const rateLimit = require('express-rate-limit');
 const NotificationService = require('./notificationService');
 const GoogleCalendarService = require('./googleCalendarService');
@@ -13,6 +14,8 @@ const CategoryService = require('./services/categoryService');
 const PaymentMethodService = require('./services/paymentMethodService');
 const ReportService = require('./services/reportService');
 const TelegramBotService = require('./services/telegramBotService');
+const InboxService = require('./services/inboxService');
+const ImapIngest = require('./services/ingest/imapIngest');
 const createAuthMiddleware = require('./middleware/auth');
 const { dbGet, dbAll, dbRun } = require('./db');
 const { runMigrations } = require('./db/migrations');
@@ -107,6 +110,8 @@ let reportService;
 let notificationService;
 let cycleInterval;
 let telegramBotService;
+let inboxService;
+let imapIngest;
 let requireAuth = (req, res, next) => next(); // overwritten in main()
 let requireAdmin = (req, res, next) => next(); // overwritten in main()
 
@@ -443,20 +448,145 @@ app.post('/api/cycles/run', (req, res, next) => requireAdmin(req, res, next), as
   }
 });
 
+// Email ingest: inbox ─────────────────────────────────────────────────────────
+// Members review and apply inbox items (they can already record payments and
+// statements); only admins configure the mailbox.
+
+app.get('/api/inbox', async (req, res) => {
+  try {
+    res.json(await inboxService.list({ state: req.query.state || 'needs_review', limit: req.query.limit, offset: req.query.offset }));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.get('/api/inbox/count', async (req, res) => {
+  try {
+    res.json(await inboxService.counts());
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// Add a saved email (.eml) by hand: works without a mailbox configured.
+app.post('/api/inbox/upload', express.raw({ type: () => true, limit: '25mb' }), async (req, res) => {
+  try {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Send the .eml file as the request body' });
+    res.json(await inboxService.ingestRaw(req.body));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.get('/api/inbox/:id', async (req, res) => {
+  try {
+    const msg = await inboxService.detail(req.params.id);
+    if (!msg) return res.status(404).json({ error: 'Message not found' });
+    res.json(msg);
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/api/inbox/:id/apply', async (req, res) => {
+  try {
+    res.json({ message: 'Applied', ...(await inboxService.apply(req.params.id, req.body || {})) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/api/inbox/:id/link', async (req, res) => {
+  try {
+    res.json({ message: 'Linked', ...(await inboxService.link(req.params.id, req.body || {})) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/api/inbox/:id/ignore', async (req, res) => {
+  try {
+    res.json(await inboxService.ignore(req.params.id));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/api/inbox/:id/reopen', async (req, res) => {
+  try {
+    res.json(await inboxService.reopen(req.params.id));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.get('/api/accounts/:id/senders', async (req, res) => {
+  try {
+    res.json(await inboxService.senders(req.params.id));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.delete('/api/senders/:id', async (req, res) => {
+  try {
+    res.json(await inboxService.deleteSender(req.params.id));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// Email ingest: mailbox settings (admin) ──────────────────────────────────────
+
+app.get('/api/ingest/settings', (req, res, next) => requireAdmin(req, res, next), async (req, res) => {
+  try {
+    res.json(await imapIngest.getSettings());
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.put('/api/ingest/settings', (req, res, next) => requireAdmin(req, res, next), async (req, res) => {
+  try {
+    res.json(await imapIngest.saveSettings(req.body || {}));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/api/ingest/test', (req, res, next) => requireAdmin(req, res, next), triggerLimiter, async (req, res) => {
+  try {
+    res.json(await imapIngest.testConnection(req.body || {}));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/api/ingest/poll', (req, res, next) => requireAdmin(req, res, next), triggerLimiter, async (req, res) => {
+  try {
+    res.json(await imapIngest.pollOnce());
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
 // Backup / misc ───────────────────────────────────────────────────────────────
 
 app.get('/api/backup', (req, res, next) => requireAdmin(req, res, next), async (req, res) => {
   try {
-    const [bills, accounts, statements, payments] = await Promise.all([
+    // Inbox rows are included; the raw .eml files stay in data/inbox/.
+    const [bills, accounts, statements, payments, inbound_messages, account_senders] = await Promise.all([
       dbAll(db, 'SELECT * FROM bills'),
       dbAll(db, 'SELECT * FROM accounts'),
       dbAll(db, 'SELECT * FROM statements'),
       dbAll(db, 'SELECT * FROM payments'),
+      dbAll(db, 'SELECT * FROM inbound_messages'),
+      dbAll(db, 'SELECT * FROM account_senders'),
     ]);
     const ts = new Date().toISOString().replace(/[:.]/g, '-');
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', `attachment; filename="billarr-backup-${ts}.json"`);
-    res.send(JSON.stringify({ version: 2, exported_at: new Date().toISOString(), bills, accounts, statements, payments }, null, 2));
+    res.send(JSON.stringify({ version: 3, exported_at: new Date().toISOString(), bills, accounts, statements, payments, inbound_messages, account_senders }, null, 2));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -624,6 +754,10 @@ async function main() {
   telegramBotService  = new TelegramBotService(db, billService, reportService);
   notificationService = new NotificationService(db, telegramBotService);
   notificationService.start();
+  inboxService = new InboxService(db, accountService, statementService, { dataDir: path.dirname(dbPath) });
+  imapIngest = new ImapIngest(db, inboxService, { notify: (n) => notificationService.notifyInbox(n) });
+  await inboxService.recover().catch((err) => console.error('❌ Inbox recovery failed:', err.message));
+  imapIngest.start();
 
   // Open new billing cycles for fixed-amount recurring accounts (spec R3).
   const runCycles = () => accountService.runCycleJob().catch((err) => console.error('❌ Cycle job failed:', err));
@@ -650,6 +784,7 @@ main().catch((err) => {
 // Graceful shutdown
 process.on('SIGTERM', () => {
   if (notificationService) notificationService.stop();
+  if (imapIngest) imapIngest.stop();
   if (cycleInterval) clearInterval(cycleInterval);
   db.close(() => {
     console.log('Database connection closed');

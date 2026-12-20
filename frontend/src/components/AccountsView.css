@@ -372,3 +372,31 @@
     grid-template-columns: 5rem 1fr auto;
   }
 }
+
+.acct-risk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  background: var(--color-overdue-bg);
+  border: 1px solid var(--color-overdue-border);
+  color: var(--color-overdue-text);
+  font-size: 0.9rem;
+}
+
+.acct-senders {
+  list-style: none;
+  padding: 0;
+  margin: 0.25rem 0 0;
+}
+
+.acct-senders li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--color-border);
+}

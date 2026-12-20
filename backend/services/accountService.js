@@ -250,7 +250,7 @@ class AccountService {
       const existing = await this.getAccount(id);
       if (!existing) throw new HttpError(404, 'Account not found');
       const fields = ['name', 'vendor', 'account_info', 'account_ref', 'category', 'payment_method', 'recurring',
-        'expected_amount', 'billing_mode', 'reminder_days', 'auto_renew', 'cancellation_url', 'notes', 'due_day'];
+        'expected_amount', 'billing_mode', 'reminder_days', 'auto_renew', 'cancellation_url', 'notes', 'due_day', 'at_risk'];
       const merged = { ...existing };
       for (const f of fields) if (data[f] !== undefined) merged[f] = data[f];
       if (data.account_info !== undefined && data.account_ref === undefined) {
@@ -259,6 +259,7 @@ class AccountService {
       merged.expected_amount = merged.expected_amount === '' || merged.expected_amount == null
         ? null : Number(merged.expected_amount);
       merged.auto_renew = merged.auto_renew ? 1 : 0;
+      merged.at_risk = merged.at_risk ? 1 : 0;
       merged.due_day = merged.due_day === '' || merged.due_day == null ? null : Number(merged.due_day);
       await dbRun(
         this.db,

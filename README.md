@@ -292,6 +292,15 @@ Full guide: [TELEGRAM_SETUP.md](TELEGRAM_SETUP.md)
 
 Full guide: [GOOGLE_CALENDAR_SETUP.md](GOOGLE_CALENDAR_SETUP.md)
 
+### Bill emails (10 minutes, optional)
+
+1. Add `BILLARR_SECRET_KEY` to the backend environment
+2. Use a mailbox that only gets bills (a Gmail filter that forwards vendor mail works)
+3. Enter its IMAP login in **Settings → Email** and turn on automatic checks
+4. Review new bills in the **Inbox** and apply them
+
+Full guide: [EMAIL_INGEST.md](EMAIL_INGEST.md)
+
 ---
 
 ## 📚 Documentation
@@ -300,6 +309,7 @@ Full guide: [GOOGLE_CALENDAR_SETUP.md](GOOGLE_CALENDAR_SETUP.md)
 - **[NOTIFICATIONS.md](NOTIFICATIONS.md)** — complete notification setup guide
 - **[TELEGRAM_SETUP.md](TELEGRAM_SETUP.md)** — Telegram bot configuration step-by-step
 - **[GOOGLE_CALENDAR_SETUP.md](GOOGLE_CALENDAR_SETUP.md)** — Google Calendar integration
+- **[EMAIL_INGEST.md](EMAIL_INGEST.md)** — forward bill emails to Billarr's Inbox
 - **[CONTRIBUTING.md](CONTRIBUTING.md)** — how to contribute
 
 ---

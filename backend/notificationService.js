@@ -184,7 +184,8 @@ class NotificationService {
         `SELECT b.*,
                 b.amount - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0) AS balance,
                 MAX(0, COALESCE(b.past_due_amount, 0)
-                       - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0)) AS past_due_remaining
+                       - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0)) AS past_due_remaining,
+                COALESCE((SELECT a.at_risk FROM accounts a WHERE a.id = b.account_id), 0) AS at_risk
          FROM bills b
          WHERE b.status IN ('pending', 'overdue', 'partial')
          ORDER BY b.due_date ASC`,
@@ -224,6 +225,17 @@ class NotificationService {
         }
       );
     });
+  }
+
+  /** One batched message when a mailbox poll brings in new bill emails. */
+  async notifyInbox(count) {
+    const settings = await this.getSettings();
+    if (!settings || !['telegram', 'all'].includes(settings.notification_method) || !settings.telegram_chat_id) return;
+    const link = process.env.PUBLIC_URL ? `\n${escapeHtml(process.env.PUBLIC_URL)}` : '';
+    await this.telegramBotService.sendMessage(
+      settings.telegram_chat_id,
+      `📬 <b>${count} bill email${count === 1 ? '' : 's'} to review</b> in the Billarr inbox.${link}`
+    );
   }
 
   async sendNotification(bill, settings, daysUntil) {
@@ -271,7 +283,8 @@ class NotificationService {
     const paid = parseFloat(bill.amount) - amountDue;
 
     return `💰 <b>Bill Reminder</b>\n\n` +
-      `${timePhrase}\n\n` +
+      `${timePhrase}\n` +
+      (bill.at_risk ? `⚠️ <b>At risk:</b> a past-due or disconnection notice arrived by email\n` : '') + `\n` +
       `<b>Vendor:</b> ${escapeHtml(bill.vendor)}\n` +
       `<b>Amount:</b> $${amountDue.toFixed(2)}` +
       (pastDue > 0 ? ` (includes $${pastDue.toFixed(2)} past due)` : '') + `\n` +

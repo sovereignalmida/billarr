@@ -141,6 +141,141 @@ const UsersPanel = ({ apiUrl }) => {
   );
 };
 
+// ─── Email ingest panel ─────────────────────────────────────────────────────
+
+const IngestPanel = ({ apiUrl }) => {
+  const [cfg, setCfg] = useState(null);
+  const [password, setPassword] = useState('');
+  const [status, setStatus] = useState(null); // { type, message }
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    apiFetch(`${apiUrl}/api/ingest/settings`).then(setCfg).catch((err) => setStatus({ type: 'error', message: err.message }));
+  }, [apiUrl]);
+
+  if (!cfg) return <p className="users-empty">{status?.message || 'Loading…'}</p>;
+
+  const set = (k) => (e) => {
+    const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    setCfg((c) => ({ ...c, [k]: v }));
+  };
+  const body = () => ({
+    imap_host: cfg.imap_host, imap_port: Number(cfg.imap_port), imap_tls: cfg.imap_tls, imap_user: cfg.imap_user,
+    imap_folder: cfg.imap_folder, imap_processed_folder: cfg.imap_processed_folder, poll_minutes: Number(cfg.poll_minutes),
+    enabled: cfg.enabled, ...(password ? { imap_password: password } : {}),
+  });
+  const run = async (fn, ok) => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const r = await fn();
+      setStatus({ type: 'success', message: ok(r) });
+    } catch (err) {
+      setStatus({ type: 'error', message: err.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () => run(async () => {
+    const saved = await apiFetch(`${apiUrl}/api/ingest/settings`, { method: 'PUT', body: JSON.stringify(body()) });
+    setCfg(saved);
+    setPassword('');
+    return saved;
+  }, (r) => (r.enabled ? `Saved. Checking the mailbox every ${r.poll_minutes} min.` : 'Saved. Ingest is off.'));
+  const test = () => run(
+    () => apiFetch(`${apiUrl}/api/ingest/test`, { method: 'POST', body: JSON.stringify(body()) }),
+    (r) => `Connected. ${r.folder} has ${r.messages} message(s), ${r.unseen} unread.`
+  );
+  const poll = () => run(async () => {
+    const r = await apiFetch(`${apiUrl}/api/ingest/poll`, { method: 'POST' });
+    setCfg(await apiFetch(`${apiUrl}/api/ingest/settings`));
+    return r;
+  }, (r) => (r.skipped ? 'A check is already running.' : `Fetched ${r.fetched}: ${r.added} new, ${r.duplicates} already in the inbox.`));
+
+  return (
+    <div className="settings-form">
+      {!cfg.secret_key_configured && (
+        <div className="import-status import-status-error">
+          Set <code>BILLARR_SECRET_KEY</code> (16+ random characters) in the backend environment and restart. The mailbox
+          password is encrypted with it.
+        </div>
+      )}
+      <p className="data-action-label">
+        Forward bill emails to a mailbox Billarr can read. New mail lands in the Inbox for you to review; nothing is
+        applied on its own.
+      </p>
+      <div className="form-row">
+        <div className="form-group">
+          <label htmlFor="ing-host">IMAP server</label>
+          <input id="ing-host" type="text" value={cfg.imap_host} onChange={set('imap_host')} placeholder="imap.gmail.com" />
+        </div>
+        <div className="form-group">
+          <label htmlFor="ing-port">Port</label>
+          <input id="ing-port" type="number" value={cfg.imap_port} onChange={set('imap_port')} />
+        </div>
+      </div>
+      <div className="form-row">
+        <div className="form-group">
+          <label htmlFor="ing-user">Username</label>
+          <input id="ing-user" type="text" autoComplete="off" value={cfg.imap_user} onChange={set('imap_user')} placeholder="bills@yourdomain" />
+        </div>
+        <div className="form-group">
+          <label htmlFor="ing-pass">Password</label>
+          <input
+            id="ing-pass"
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={cfg.password_set ? '••••• set (type to replace)' : 'App password'}
+          />
+        </div>
+      </div>
+      <div className="form-row">
+        <div className="form-group">
+          <label htmlFor="ing-folder">Folder</label>
+          <input id="ing-folder" type="text" value={cfg.imap_folder} onChange={set('imap_folder')} />
+        </div>
+        <div className="form-group">
+          <label htmlFor="ing-done">Move handled mail to</label>
+          <input id="ing-done" type="text" value={cfg.imap_processed_folder} onChange={set('imap_processed_folder')} placeholder="(leave empty to mark as read)" />
+        </div>
+      </div>
+      <div className="form-row">
+        <div className="form-group">
+          <label htmlFor="ing-poll">Check every (minutes)</label>
+          <input id="ing-poll" type="number" min="1" max="1440" value={cfg.poll_minutes} onChange={set('poll_minutes')} />
+        </div>
+        <div className="form-group checkbox-group">
+          <label>
+            <input type="checkbox" checked={cfg.imap_tls} onChange={set('imap_tls')} />
+            <span>Use TLS</span>
+          </label>
+          <label>
+            <input type="checkbox" checked={cfg.enabled} onChange={set('enabled')} />
+            <span>Check this mailbox automatically</span>
+          </label>
+        </div>
+      </div>
+      <small className="data-action-label">
+        {cfg.last_poll_at ? `Last checked ${new Date(cfg.last_poll_at).toLocaleString()}.` : 'Not checked yet.'}
+        {cfg.last_error && <span className="save-error"> Last error: {cfg.last_error}</span>}
+      </small>
+      {status && (
+        <div className={`import-status import-status-${status.type}`}>
+          {status.message}
+          <button type="button" onClick={() => setStatus(null)}>×</button>
+        </div>
+      )}
+      <div className="form-actions">
+        <button type="button" className="btn-secondary" onClick={test} disabled={busy}>Test connection</button>
+        <button type="button" className="btn-secondary" onClick={poll} disabled={busy || !cfg.password_set}>Check now</button>
+        <button type="button" className="btn-primary" onClick={save} disabled={busy}>Save</button>
+      </div>
+    </div>
+  );
+};
+
 // ─── Settings (tabbed) ────────────────────────────────────────────────────────
 
 const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
@@ -149,6 +284,7 @@ const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
   // Build tab list based on what's available for this user
   const tabs = [
     isAdmin && { id: 'notifications', label: 'Notifications' },
+    isAdmin && { id: 'email',         label: 'Email' },
     isAdmin && { id: 'data',          label: 'Data' },
     isAdmin && isJwt && { id: 'users', label: 'Users' },
     currentUser  && { id: 'account',  label: 'Account' },
@@ -321,6 +457,9 @@ const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
               </div>
             </form>
           )}
+
+          {/* ── Email ingest tab ── */}
+          {activeTab === 'email' && <IngestPanel apiUrl={apiUrl} />}
 
           {/* ── Data tab ── */}
           {activeTab === 'data' && (

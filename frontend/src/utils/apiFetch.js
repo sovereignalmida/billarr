@@ -35,3 +35,11 @@ export function clearAuth() {
   localStorage.removeItem('billarr-token');
   sessionStorage.removeItem('billarr-auth');
 }
+
+/** Auth headers for requests apiFetch can't make (file uploads, downloads). */
+export function authHeaders() {
+  const token = localStorage.getItem('billarr-token');
+  if (token) return { Authorization: 'Bearer ' + token };
+  const password = sessionStorage.getItem('billarr-auth');
+  return password ? { Authorization: 'Basic ' + btoa(':' + password) } : {};
+}
