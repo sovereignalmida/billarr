@@ -144,9 +144,9 @@ class StatementService {
           [s.due_date, Math.max(0, s.total_due), pastDue,
            s.new_charges != null
              ? cycleChargesOf(s)
-             // Shift the stored figure by the change in total and past due.
-             : Math.max(0, round2((bill.cycle_charges ?? 0) + (Math.max(0, s.total_due) - bill.amount)
-                 - ((pastDue || 0) - (bill.past_due_amount || 0)))),
+             // Same rule as when it was recorded: the total less what it absorbed.
+             : Math.max(0, round2(Math.max(0, s.total_due)
+                 - Math.max(pastDue || 0, await this.accounts._absorbedBalance(bill.id, s.statement_date)))),
            bill.id]
         );
         await this.accounts._settleCredit(bill.account_id);

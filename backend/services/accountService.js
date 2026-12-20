@@ -16,7 +16,7 @@
 const { dbGet, dbAll, dbRun } = require('../db');
 const { OPEN_STATUSES, VALID_RECURRING, BILLING_MODES, EPSILON, ROLLOVER_LEAD_DAYS } = require('../constants');
 const { nextDueDateStr, todayStr, addDaysStr, isValidDateStr, dayOfMonth, isMonthEnd } = require('../utils/dates');
-const { accountRefFrom, matchAccount } = require('../db/accountBackfill');
+const { accountRefFrom, matchAccount, adoptAccountNumber } = require('../db/accountBackfill');
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
@@ -31,9 +31,14 @@ const AUTO_PAYMENT_SOURCES = ['quick', 'migrated'];
 // it, so reports must not count its charges as well.
 // A statement bill is the vendor's own number, so it is never "replaced"
 // even when the next statement arrives inside its payment terms.
+// A bill already paid in full by the statement date was real spending (the
+// statement may absorb it only to hold leftover credit).
 const REPLACED_BY_STATEMENT = `(CASE WHEN b.status = 'rolled_over' AND b.statement_id IS NULL AND EXISTS (
     SELECT 1 FROM bills s JOIN statements st ON st.id = s.statement_id
-    WHERE s.id = b.superseded_by AND b.due_date >= st.statement_date) THEN 1 ELSE 0 END)`;
+    WHERE s.id = b.superseded_by AND b.due_date >= st.statement_date
+      AND COALESCE((SELECT SUM(p.amount) FROM payments p
+                    WHERE p.bill_id = b.id AND p.paid_on <= st.statement_date), 0) < b.amount - 0.005
+  ) THEN 1 ELSE 0 END)`;
 
 // In a recurring account, one-off bills (an equipment fee, say) aren't cycles.
 const IS_CYCLE = `COALESCE(b.recurring, 'none') != 'none'`;
@@ -436,6 +441,24 @@ class AccountService {
   // ─── Cycles ────────────────────────────────────────────────────────────────
 
   /**
+   * The vendor's own earlier charges a statement bill absorbed and still owed
+   * on the statement date: past-due cycles, and earlier statements whether
+   * due yet or not. The statement's own charges are its total less this.
+   */
+  async _absorbedBalance(billId, statementDate) {
+    const rows = await dbAll(
+      this.db,
+      `SELECT b.amount, b.due_date, b.statement_id,
+              COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id AND p.paid_on <= ?), 0) AS paid
+       FROM bills b WHERE b.superseded_by = ?`,
+      [statementDate, billId]
+    );
+    return round2(rows
+      .filter((b) => b.due_date < statementDate || b.statement_id)
+      .reduce((s, b) => s + Math.max(0, b.amount - b.paid), 0));
+  }
+
+  /**
    * Start a new cycle for an account, closing every open cycle into it (R1).
    *
    * carry = 'add'      → the new amount is the cycle's own charges; old balances are added on top (R3).
@@ -527,7 +550,8 @@ class AccountService {
     pastDue = Math.max(0, Math.min(pastDue, Math.max(0, amount)));
     const cycleCharges = fields.cycle_charges != null
       ? fields.cycle_charges
-      : (carry === 'add' ? base : Math.max(0, round2(base - pastDue - statementsNotDue)));
+      // The absorbed balance comes off once, whichever figure states it.
+      : (carry === 'add' ? base : Math.max(0, round2(base - Math.max(pastDue, overdueAtStatement + statementsNotDue))));
 
     const bill = await this._insertBill(account, {
       ...fields,
@@ -782,7 +806,10 @@ class AccountService {
   async _createBillFromForm(data) {
     let account = data.account_id ? await this.getAccount(data.account_id) : null;
     if (data.account_id && !account) throw new HttpError(400, 'account_id not found');
-    if (!account) account = await this.findMatching(data.vendor, data.account_info);
+    if (!account) {
+      account = await this.findMatching(data.vendor, data.account_info);
+      await adoptAccountNumber(this.db, account, data.account_info);
+    }
 
     const recurring = data.recurring || 'none';
     if (!account) {

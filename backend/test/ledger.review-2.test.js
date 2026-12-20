@@ -205,3 +205,71 @@ test('migration 014 adds the account columns a pre-release database lacks', asyn
   const cols = (await dbAll(db, 'PRAGMA table_info(accounts)')).map((c) => c.name);
   assert.ok(cols.includes('due_day') && cols.includes('skip_through'));
 });
+
+// ─── Fourth review round ────────────────────────────────────────────────────
+
+test('a numbered bill gives an unnumbered account its number, and later bills follow it', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2027-01-05');
+  const a = await svc.bills.create({ vendor: 'Comcast', amount: 80, due_date: '2027-01-12', recurring: 'monthly' });
+  const b = await svc.bills.create({ vendor: 'Comcast', account_info: 'acct 1234', amount: 80, due_date: '2027-02-12', recurring: 'monthly' });
+  const c = await svc.bills.create({ vendor: 'Comcast', amount: 80, due_date: '2027-03-12', recurring: 'monthly' });
+  assert.equal(b.account_id, a.account_id);
+  assert.equal(c.account_id, a.account_id);
+  const acct = await svc.accounts.getAccount(a.account_id);
+  assert.equal(acct.account_ref, '1234');
+  assert.equal((await dbAll(db, 'SELECT id FROM accounts')).length, 1);
+});
+
+test('a statement giving its previous balance subtracts an earlier statement once', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-12-01');
+  const acct = await svc.accounts.createAccount({ name: 'Visa', vendor: 'Visa', recurring: 'monthly' });
+  await svc.statements.record(acct.id, { statement_date: '2026-12-01', due_date: '2027-01-15', total_due: 100 });
+  svc.setToday('2027-01-01');
+  const jan = await svc.statements.record(acct.id, {
+    statement_date: '2027-01-01', due_date: '2027-02-15', total_due: 150, previous_balance: 100, payments_received: 0,
+  });
+  assert.equal((await svc.accounts.getBill(jan.bill_id)).cycle_charges, 50);
+});
+
+test('a paid bill a statement absorbs for its credit still counts in reports', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-12-05');
+  const fee = await svc.bills.create({ vendor: 'Visa', amount: 100, due_date: '2026-12-20', recurring: 'none' });
+  await svc.accounts.recordPayment(fee.account_id, { amount: 120, paid_on: '2026-12-10' });
+  await svc.statements.record(fee.account_id, { statement_date: '2026-12-15', due_date: '2027-01-10', total_due: 30 });
+  assert.equal((await svc.accounts.getBill(fee.id)).replaced_by_statement, 0);
+  assert.equal((await account(svc, fee.account_id)).balance, 30);
+});
+
+test('clearing new charges on a statement works them out again', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-12-01');
+  const acct = await svc.accounts.createAccount({ name: 'Visa', vendor: 'Visa', recurring: 'monthly' });
+  const st = await svc.statements.record(acct.id, { statement_date: '2026-12-01', due_date: '2027-01-15', total_due: 100, new_charges: 40 });
+  assert.equal((await svc.accounts.getBill(st.bill_id)).cycle_charges, 40);
+  await svc.statements.update(st.id, { new_charges: null });
+  assert.equal((await svc.accounts.getBill(st.bill_id)).cycle_charges, 100);
+});
+
+test('an imported rolled-over row links to a later bill already on the account', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2027-01-10');
+  const jan = await svc.bills.create({ vendor: 'Gym', amount: 100, due_date: '2027-01-20', recurring: 'monthly' });
+  await svc.bills.importRows([
+    { vendor: 'Gym', amount: 50, due_date: '2026-12-20', recurring: 'monthly', status: 'rolled_over' },
+  ]);
+  const dec = (await svc.accounts.detail(jan.account_id)).bills.find((b) => b.due_date === '2026-12-20');
+  assert.equal(dec.status, 'rolled_over');
+  assert.equal(dec.superseded_by, jan.id);
+  assert.equal((await account(svc, jan.account_id)).balance, 100);
+});
+
+test('a month-end one-off keeps its own day as the account anchor', () => {
+  const plan = planBackfill([
+    { id: 1, vendor: 'Gym', amount: 50, due_date: '2026-05-15', status: 'paid', recurring: 'monthly' },
+    { id: 2, vendor: 'Gym', amount: 20, due_date: '2026-06-30', status: 'pending', recurring: 'none' },
+  ], { today: '2026-06-10' });
+  assert.equal(plan[0].account.due_day, 30);
+});
