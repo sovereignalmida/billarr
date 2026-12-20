@@ -1,6 +1,15 @@
 const path = require('path');
 const fs = require('fs');
 
+// accounts.due_day / skip_through arrived after the first pre-release ledger
+// builds; 013 and 014 both make sure they exist.
+async function ensureAccountColumns(db) {
+  const { dbAll, dbRun } = require('../db');
+  const cols = new Set((await dbAll(db, 'PRAGMA table_info(accounts)')).map((c) => c.name));
+  if (!cols.has('due_day')) await dbRun(db, 'ALTER TABLE accounts ADD COLUMN due_day INTEGER');
+  if (!cols.has('skip_through')) await dbRun(db, 'ALTER TABLE accounts ADD COLUMN skip_through TEXT');
+}
+
 const MIGRATIONS = [
   {
     name: '001_initial_schema',
@@ -180,6 +189,7 @@ const MIGRATIONS = [
     name: '013_backfill_accounts',
     sql: [],
     run: async (db) => {
+      await ensureAccountColumns(db);
       const result = await require('./accountBackfill').backfillAccounts(db, { log: console.log });
       // Bills for one vendor with and without the account number can land on
       // the same account in two groups: reconcile those (one open cycle).
@@ -193,12 +203,7 @@ const MIGRATIONS = [
     // these columns. Fresh databases already have them from 012.
     name: '014_accounts_due_day',
     sql: [],
-    run: async (db) => {
-      const { dbAll, dbRun } = require('../db');
-      const cols = new Set((await dbAll(db, 'PRAGMA table_info(accounts)')).map((c) => c.name));
-      if (!cols.has('due_day')) await dbRun(db, 'ALTER TABLE accounts ADD COLUMN due_day INTEGER');
-      if (!cols.has('skip_through')) await dbRun(db, 'ALTER TABLE accounts ADD COLUMN skip_through TEXT');
-    }
+    run: (db) => ensureAccountColumns(db),
   }
 ];
 

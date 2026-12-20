@@ -28,20 +28,16 @@ function accountRefFrom(accountInfo) {
  * The account a vendor + account info belongs to, from a list of accounts.
  * Exact match first; a blank account info falls back to the vendor's only
  * account, so a bill typed without the account number joins the existing
- * ledger instead of starting a duplicate. Likewise a numbered bill joins the
- * vendor's only account when that account has no number yet, so the result
- * doesn't depend on which of the two arrived first.
+ * ledger instead of starting a duplicate.
  */
 function matchAccount(accounts, vendor, accountInfo) {
   const key = accountKey(vendor, accountInfo);
   const exact = accounts.find((a) => accountKey(a.vendor, a.account_info) === key);
   if (exact) return exact;
+  if (String(accountInfo || '').trim()) return null;
   const vendorKey = accountKey(vendor, '');
   const sameVendor = accounts.filter((a) => accountKey(a.vendor, '') === vendorKey);
-  if (sameVendor.length !== 1) return null;
-  const only = sameVendor[0];
-  if (!String(accountInfo || '').trim()) return only;
-  return String(only.account_info || '').trim() ? null : only;
+  return sameVendor.length === 1 ? sameVendor[0] : null;
 }
 
 const byDue = (a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : a.id - b.id);
@@ -64,6 +60,10 @@ function planBackfill(bills, { today = todayStr() } = {}) {
     rows.sort(byDue);
     const latest = rows[rows.length - 1];
 
+    // An imported export row's amount includes the balance it carried.
+    const ownCharges = (b) => Math.max(0, round2(Number(b.amount) - (Number(b.past_due_amount) || 0)));
+    const series = rows.filter((b) => b.recurring && b.recurring !== 'none').slice(-3);
+
     const account = {
       name: String(latest.vendor).trim(),
       vendor: String(latest.vendor).trim(),
@@ -72,15 +72,15 @@ function planBackfill(bills, { today = todayStr() } = {}) {
       category: latest.category || null,
       payment_method: latest.payment_method || null,
       recurring: latest.recurring || 'none',
-      expected_amount: Number(latest.amount) || null,
+      expected_amount: ownCharges(latest) || null,
       billing_mode: 'fixed',
       reminder_days: latest.reminder_days ?? 3,
       auto_renew: latest.auto_renew ? 1 : 0,
       cancellation_url: latest.cancellation_url || null,
       // A month-end date may be clamped (Feb 28 in a series due the 31st): the
-      // anchor is then the latest day of month the series has used.
-      due_day: isMonthEnd(latest.due_date)
-        ? Math.max(...rows.map((b) => dayOfMonth(b.due_date) || 0)) || null
+      // anchor is then the latest day the series' recent cycles used.
+      due_day: isMonthEnd(latest.due_date) && series.length
+        ? Math.max(...series.map((b) => dayOfMonth(b.due_date) || 0)) || null
         : dayOfMonth(latest.due_date) || null,
     };
 
@@ -96,14 +96,30 @@ function planBackfill(bills, { today = todayStr() } = {}) {
 
     // Only recurring bills collapse. Several unpaid one-offs from the same
     // vendor (e.g. separate medical invoices) are genuinely separate debts.
+    // Rolled-over rows from an export: their balance was carried into the next
+    // cycle, so link them to it. With no later bill the debt can't have gone
+    // anywhere, so the row counts as unpaid.
+    const rolledLinks = new Map();
+    const reopened = new Set();
+    rows.forEach((b, i) => {
+      if (b.status !== 'rolled_over') return;
+      const later = rows.slice(i + 1);
+      const next = later.find((r) => r.recurring && r.recurring !== 'none') || later[0];
+      if (next) rolledLinks.set(b.id, next.id);
+      else reopened.add(b.id);
+    });
+    const statusOf = (b) => (reopened.has(b.id) ? 'pending' : b.status);
+
     const unpaidRecurring = rows.filter(
-      (b) => UNPAID.has(b.status) && b.recurring && b.recurring !== 'none'
+      (b) => UNPAID.has(statusOf(b)) && b.recurring && b.recurring !== 'none'
     );
 
     const billUpdates = new Map(
-      // An imported export row's amount includes the balance it carried.
-      rows.map((b) => [b.id, { id: b.id, cycle_charges: Math.max(0, round2(Number(b.amount) - (Number(b.past_due_amount) || 0))) }])
+      rows.map((b) => [b.id, { id: b.id, cycle_charges: ownCharges(b) }])
     );
+
+    for (const [id, next] of rolledLinks) Object.assign(billUpdates.get(id), { superseded_by: next });
+    for (const id of reopened) Object.assign(billUpdates.get(id), { status: 'pending' });
 
     let collapse = null;
     if (unpaidRecurring.length > 1) {
@@ -143,7 +159,10 @@ async function backfillAccounts(db, { log = () => {} } = {}) {
   const existing = await dbAll(db, 'SELECT id, vendor, account_info FROM accounts WHERE archived = 0 ORDER BY id');
   const existingAccountIds = new Set();
 
-  const plan = planBackfill(bills);
+  // Numbered groups first, so a vendor's bills without a number join its only
+  // numbered account whatever order the bills were entered in.
+  const hasNumber = (g) => (String(g.account.account_info || '').trim() ? 0 : 1);
+  const plan = planBackfill(bills).sort((a, b) => hasNumber(a) - hasNumber(b));
   let accountsCreated = 0;
   let paymentsCreated = 0;
 
@@ -151,12 +170,6 @@ async function backfillAccounts(db, { log = () => {} } = {}) {
     const first = bills.find((b) => b.id === group.billIds[0]);
     let account = matchAccount(existing, first.vendor, first.account_info);
     if (account) existingAccountIds.add(account.id);
-    if (account && !String(account.account_info || '').trim() && String(first.account_info || '').trim()) {
-      // The account gains the number the new bills carry.
-      await dbRun(db, 'UPDATE accounts SET account_info = ?, account_ref = ? WHERE id = ?',
-        [first.account_info, accountRefFrom(first.account_info), account.id]);
-      account.account_info = first.account_info;
-    }
     if (!account) {
       const a = group.account;
       const { lastID } = await dbRun(

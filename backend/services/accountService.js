@@ -377,8 +377,7 @@ class AccountService {
     const touched = new Set();
     const settled = await dbAll(
       this.db,
-      `${BILL_SELECT} WHERE b.account_id = ? AND b.status IN (${OPEN_SQL}, 'paid') AND b.superseded_by IS NULL
-       ORDER BY b.due_date, b.id`,
+      `${BILL_SELECT} WHERE b.account_id = ? AND b.status IN (${OPEN_SQL}, 'paid') ORDER BY b.due_date, b.id`,
       [accountId]
     );
     for (const b of settled.map(decorateBill)) {
@@ -449,7 +448,6 @@ class AccountService {
     // A statement's total covers every open bill. Billarr's own rollover only
     // moves cycles: an unpaid one-off fee stays a separate debt.
     const open = await this._openBills(account.id, { cyclesOnly: !statementDate });
-    let paidAnchor = null;
 
     if (statementDate) {
       // A statement covers everything the vendor billed up to its date. A cycle
@@ -476,15 +474,15 @@ class AccountService {
       if (reflected.length) {
         let anchor = open[open.length - 1];
         if (!anchor) {
-          // Nothing open: the credit sits on the last paid bill, which stays
-          // paid. It is linked to the statement bill below so the credit is
-          // not released again.
+          // Nothing open: the statement absorbs the last paid bill, which
+          // keeps the credit. Rolled over, its payments stay behind the
+          // statement (deleting one never changes the vendor's total).
           anchor = decorateBill(await dbGet(
             this.db,
             `${BILL_SELECT} WHERE b.account_id = ? AND b.status = 'paid' ORDER BY b.due_date DESC, b.id DESC LIMIT 1`,
             [account.id]
           ));
-          paidAnchor = anchor;
+          if (anchor) open.push(anchor);
         }
         if (anchor) {
           await dbRun(
@@ -498,6 +496,9 @@ class AccountService {
 
     let carried = 0;
     let overdueAtStatement = 0;
+    // Earlier statements not yet due when this one arrived: their charges are
+    // real (the vendor's), so this statement's own charges exclude them.
+    let statementsNotDue = 0;
     for (const b of open) {
       let paid = b.amount_paid;
       if (statementDate) {
@@ -510,6 +511,7 @@ class AccountService {
         // Only cycles already past their due date on the statement date count
         // as past due; one Billarr opened ahead of time (not yet due) does not.
         if (b.due_date < statementDate) overdueAtStatement += Math.max(0, b.amount - paid);
+        else if (b.statement_id) statementsNotDue += Math.max(0, b.amount - paid);
       }
       carried += b.amount - paid;
     }
@@ -525,7 +527,7 @@ class AccountService {
     pastDue = Math.max(0, Math.min(pastDue, Math.max(0, amount)));
     const cycleCharges = fields.cycle_charges != null
       ? fields.cycle_charges
-      : (carry === 'add' ? base : Math.max(0, round2(base - pastDue)));
+      : (carry === 'add' ? base : Math.max(0, round2(base - pastDue - statementsNotDue)));
 
     const bill = await this._insertBill(account, {
       ...fields,
@@ -537,9 +539,6 @@ class AccountService {
     for (const b of open) {
       await dbRun(this.db, `UPDATE bills SET status = 'rolled_over', superseded_by = ? WHERE id = ?`, [bill.id, b.id]);
       await this._gcalDelete(b);
-    }
-    if (paidAnchor) {
-      await dbRun(this.db, 'UPDATE bills SET superseded_by = ? WHERE id = ?', [bill.id, paidAnchor.id]);
     }
 
     if (statementDate && open.length) {

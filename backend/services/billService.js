@@ -132,7 +132,8 @@ class BillService {
           r.vendor, Number(r.amount), r.due_date, r.account_info || null,
           r.payment_method || null, r.category || null, r.notes || null,
           r.recurring || 'none', Number(r.reminder_days) || 3,
-          r.status || 'pending', r.created_at || null, Number(r.past_due_amount) || 0,
+          r.status || 'pending', r.created_at || null,
+          Math.min(Number(r.amount), Math.max(0, Number(r.past_due_amount) || 0)),
           (err) => { if (err) skipped++; else imported++; }
         );
       });

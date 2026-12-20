@@ -110,7 +110,8 @@ class StatementService {
         due_date: s.due_date,
         amount: Math.max(0, s.total_due),
         past_due_amount: pastDue,
-        cycle_charges: cycleChargesOf(s),
+        // Without new charges, the ledger works them out from what it absorbs.
+        cycle_charges: s.new_charges != null ? cycleChargesOf(s) : null,
         statement_id: lastID,
       }, { carry: 'included', statementDate: s.statement_date });
 
@@ -140,7 +141,13 @@ class StatementService {
         await dbRun(
           this.db,
           'UPDATE bills SET due_date = ?, amount = ?, past_due_amount = ?, cycle_charges = ? WHERE id = ?',
-          [s.due_date, Math.max(0, s.total_due), pastDue, cycleChargesOf({ ...s, past_due_amount: pastDue }), bill.id]
+          [s.due_date, Math.max(0, s.total_due), pastDue,
+           s.new_charges != null
+             ? cycleChargesOf(s)
+             // Shift the stored figure by the change in total and past due.
+             : Math.max(0, round2((bill.cycle_charges ?? 0) + (Math.max(0, s.total_due) - bill.amount)
+                 - ((pastDue || 0) - (bill.past_due_amount || 0)))),
+           bill.id]
         );
         await this.accounts._settleCredit(bill.account_id);
         const fresh = await this.accounts._refreshBillStatus(bill.id);
