@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-20
+
 ### Added
 - **Accounts ledger (Phase 1 of accounts & email ingest)** — bills now belong to accounts; an account that falls behind has one open bill carrying the past-due balance instead of a pile of overdue bills and reminders. See `docs/specs/accounts-and-email-ingest.md`
 - **Accounts view** — balance, past due and next due per account; history timeline of bills, statements and payments; record payments and statements; archive accounts
@@ -197,7 +199,10 @@ makes that review a standing step for security-relevant work on this repo, not a
 
 ---
 
-[Unreleased]: https://github.com/sovereignalmida/billarr/compare/v2.2.1...HEAD
+[Unreleased]: https://github.com/sovereignalmida/billarr/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/sovereignalmida/billarr/compare/v2.2.3...v2.3.0
+[2.2.3]: https://github.com/sovereignalmida/billarr/compare/v2.2.2...v2.2.3
+[2.2.2]: https://github.com/sovereignalmida/billarr/compare/v2.2.1...v2.2.2
 [2.2.1]: https://github.com/sovereignalmida/billarr/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/sovereignalmida/billarr/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/sovereignalmida/billarr/compare/v2.1.0...v2.1.1

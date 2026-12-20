@@ -1,6 +1,6 @@
 # Spec: Accounts, Statements & Email Ingest
 
-**Status:** Phase 1 implemented (branch `feat/accounts-phase1`); Phases 2–4 draft · **Date:** 2026-12-19 · **Owner:** calm108
+**Status:** Phase 1 released in v2.3.0; Phases 2–4 draft · **Date:** 2026-12-19 · **Owner:** calm108
 
 > **As built (Phase 1).** Where the implementation differs from the text below, this list wins:
 > - Migrations are `012_accounts_statements_payments` (schema) and `013_backfill_accounts` (data), after main's `009_add_on_hold`, `010_telegram_webhook_secret` and `011_add_snoozed_until`. `014_accounts_due_day` and `015_statements_absorbed_balance` add columns for pre-release databases. Phase 2's `inbound_messages` becomes `016`.
