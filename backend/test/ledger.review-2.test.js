@@ -208,17 +208,16 @@ test('migration 014 adds the account columns a pre-release database lacks', asyn
 
 // ─── Fourth review round ────────────────────────────────────────────────────
 
-test('a numbered bill gives an unnumbered account its number, and later bills follow it', async () => {
+test('a numbered bill never joins an unnumbered account; unnumbered bills keep finding theirs', async () => {
   const db = await makeDb();
   const svc = makeServices(db, '2027-01-05');
-  const a = await svc.bills.create({ vendor: 'Comcast', amount: 80, due_date: '2027-01-12', recurring: 'monthly' });
-  const b = await svc.bills.create({ vendor: 'Comcast', account_info: 'acct 1234', amount: 80, due_date: '2027-02-12', recurring: 'monthly' });
-  const c = await svc.bills.create({ vendor: 'Comcast', amount: 80, due_date: '2027-03-12', recurring: 'monthly' });
-  assert.equal(b.account_id, a.account_id);
+  const a = await svc.bills.create({ vendor: 'PG&E', amount: 80, due_date: '2027-01-12', recurring: 'monthly' });
+  const b = await svc.bills.create({ vendor: 'PG&E', account_info: 'acct 9876', amount: 60, due_date: '2027-02-12', recurring: 'monthly' });
+  const c = await svc.bills.create({ vendor: 'PG&E', amount: 80, due_date: '2027-02-12', recurring: 'monthly' });
+  assert.notEqual(b.account_id, a.account_id);
   assert.equal(c.account_id, a.account_id);
-  const acct = await svc.accounts.getAccount(a.account_id);
-  assert.equal(acct.account_ref, '1234');
-  assert.equal((await dbAll(db, 'SELECT id FROM accounts')).length, 1);
+  assert.equal((await account(svc, b.account_id)).balance, 60);
+  assert.equal((await dbAll(db, 'SELECT id FROM accounts')).length, 2);
 });
 
 test('a statement giving its previous balance subtracts an earlier statement once', async () => {
@@ -266,10 +265,47 @@ test('an imported rolled-over row links to a later bill already on the account',
   assert.equal((await account(svc, jan.account_id)).balance, 100);
 });
 
-test('a month-end one-off keeps its own day as the account anchor', () => {
+test('a later one-off fee does not change the account schedule', () => {
   const plan = planBackfill([
     { id: 1, vendor: 'Gym', amount: 50, due_date: '2026-05-15', status: 'paid', recurring: 'monthly' },
     { id: 2, vendor: 'Gym', amount: 20, due_date: '2026-06-30', status: 'pending', recurring: 'none' },
   ], { today: '2026-06-10' });
-  assert.equal(plan[0].account.due_day, 30);
+  assert.equal(plan[0].account.due_day, 15);
+  assert.equal(plan[0].account.recurring, 'monthly');
+  assert.equal(plan[0].account.expected_amount, 50);
+});
+
+// ─── Fifth review round ─────────────────────────────────────────────────────
+
+test('an imported rolled-over row never links to a bill that is already paid', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2027-01-10');
+  const jan = await svc.bills.create({ vendor: 'Gym', amount: 100, due_date: '2027-01-20', recurring: 'none' });
+  await svc.bills.markPaid(jan.id);
+  await svc.bills.importRows([
+    { vendor: 'Gym', amount: 50, due_date: '2026-12-20', recurring: 'none', status: 'rolled_over' },
+  ]);
+  assert.equal((await account(svc, jan.account_id)).balance, 50);
+});
+
+test('editing a statement note leaves its charges alone; editing its numbers redoes past due', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-12-01');
+  const acct = await svc.accounts.createAccount({ name: 'Visa', vendor: 'Visa', recurring: 'monthly' });
+  const st = await svc.statements.record(acct.id, {
+    statement_date: '2026-12-01', due_date: '2026-12-20', total_due: 150, previous_balance: 100, payments_received: 0,
+  });
+  let bill = await svc.accounts.getBill(st.bill_id);
+  assert.equal(bill.past_due_amount, 100);
+  assert.equal(bill.cycle_charges, 50);
+
+  // A rolled-over bill linked to it later must not change its charges on a note edit.
+  await dbRun(db, `INSERT INTO bills (vendor, amount, due_date, status, account_id, superseded_by, recurring)
+                   VALUES ('Visa', 40, '2026-11-01', 'rolled_over', ?, ?, 'monthly')`, [acct.id, st.bill_id]);
+  await svc.statements.update(st.id, { notes: 'checked' });
+  assert.equal((await svc.accounts.getBill(st.bill_id)).cycle_charges, 50);
+
+  await svc.statements.update(st.id, { payments_received: 100 });
+  bill = await svc.accounts.getBill(st.bill_id);
+  assert.equal(bill.past_due_amount, 0);
 });

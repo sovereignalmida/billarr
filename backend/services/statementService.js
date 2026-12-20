@@ -137,16 +137,28 @@ class StatementService {
       );
       const bill = await dbGet(this.db, 'SELECT * FROM bills WHERE statement_id = ?', [id]);
       if (bill && bill.status !== 'rolled_over') {
-        const pastDue = s.past_due_amount != null ? s.past_due_amount : bill.past_due_amount;
+        // Same past-due rule as record(), capped at the total.
+        let pastDue = s.past_due_amount;
+        if (pastDue == null && s.previous_balance != null && s.payments_received != null) {
+          pastDue = Math.max(0, round2(s.previous_balance - s.payments_received));
+        }
+        if (pastDue == null) pastDue = bill.past_due_amount;
+        pastDue = Math.max(0, Math.min(pastDue || 0, Math.max(0, s.total_due)));
+        const old = this._normalise(existing);
+        const chargesInputsSame = s.new_charges == null && old.new_charges == null
+          && s.total_due === old.total_due && pastDue === round2(bill.past_due_amount || 0);
         await dbRun(
           this.db,
           'UPDATE bills SET due_date = ?, amount = ?, past_due_amount = ?, cycle_charges = ? WHERE id = ?',
           [s.due_date, Math.max(0, s.total_due), pastDue,
            s.new_charges != null
              ? cycleChargesOf(s)
-             // Same rule as when it was recorded: the total less what it absorbed.
-             : Math.max(0, round2(Math.max(0, s.total_due)
-                 - Math.max(pastDue || 0, await this.accounts._absorbedBalance(bill.id, s.statement_date)))),
+             : chargesInputsSame
+               ? bill.cycle_charges
+               // Same rule as when it was recorded: the total less what it
+               // absorbed, with payments split at the original statement date.
+               : Math.max(0, round2(Math.max(0, s.total_due)
+                   - Math.max(pastDue, await this.accounts._absorbedBalance(bill.id, existing.statement_date)))),
            bill.id]
         );
         await this.accounts._settleCredit(bill.account_id);

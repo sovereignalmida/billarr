@@ -34,24 +34,13 @@ function matchAccount(accounts, vendor, accountInfo) {
   const key = accountKey(vendor, accountInfo);
   const exact = accounts.find((a) => accountKey(a.vendor, a.account_info) === key);
   if (exact) return exact;
+  // A numbered bill never joins an account without that number: the number
+  // may belong to a different real account (a second house), and merging
+  // would roll two debts together.
+  if (String(accountInfo || '').trim()) return null;
   const vendorKey = accountKey(vendor, '');
   const sameVendor = accounts.filter((a) => accountKey(a.vendor, '') === vendorKey);
-  if (sameVendor.length !== 1) return null;
-  const only = sameVendor[0];
-  if (!String(accountInfo || '').trim()) return only;
-  // A numbered bill joins the vendor's only account while that account has
-  // no number; the caller then gives the account this number
-  // (adoptAccountNumber), so a second, different number starts its own.
-  return String(only.account_info || '').trim() ? null : only;
-}
-
-/** Give an unnumbered account the number a bill that joined it carries. */
-async function adoptAccountNumber(db, account, accountInfo) {
-  if (!account || String(account.account_info || '').trim() || !String(accountInfo || '').trim()) return;
-  await dbRun(db, 'UPDATE accounts SET account_info = ?, account_ref = ? WHERE id = ?',
-    [accountInfo, accountRefFrom(accountInfo), account.id]);
-  account.account_info = accountInfo;
-  account.account_ref = accountRefFrom(accountInfo);
+  return sameVendor.length === 1 ? sameVendor[0] : null;
 }
 
 const byDue = (a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : a.id - b.id);
@@ -72,7 +61,9 @@ function planBackfill(bills, { today = todayStr() } = {}) {
   const plan = [];
   for (const [key, rows] of groups) {
     rows.sort(byDue);
-    const latest = rows[rows.length - 1];
+    // The account follows its recurring series; a one-off fee dated later
+    // doesn't change its schedule.
+    const latest = [...rows].reverse().find((b) => b.recurring && b.recurring !== 'none') || rows[rows.length - 1];
 
     // An imported export row's amount includes the balance it carried.
     const ownCharges = (b) => Math.max(0, round2(Number(b.amount) - (Number(b.past_due_amount) || 0)));
@@ -93,7 +84,7 @@ function planBackfill(bills, { today = todayStr() } = {}) {
       cancellation_url: latest.cancellation_url || null,
       // A month-end date may be clamped (Feb 28 in a series due the 31st): the
       // anchor is then the latest day the series' recent cycles used.
-      due_day: isMonthEnd(latest.due_date) && series.includes(latest)
+      due_day: isMonthEnd(latest.due_date) && series.length
         ? Math.max(...series.map((b) => dayOfMonth(b.due_date) || 0)) || null
         : dayOfMonth(latest.due_date) || null,
     };
@@ -186,10 +177,7 @@ async function backfillAccounts(db, { log = () => {} } = {}) {
   for (const group of plan) {
     const first = bills.find((b) => b.id === group.billIds[0]);
     let account = matchAccount(existing, first.vendor, first.account_info);
-    if (account) {
-      existingAccountIds.add(account.id);
-      await adoptAccountNumber(db, account, first.account_info);
-    }
+    if (account) existingAccountIds.add(account.id);
     if (!account) {
       const a = group.account;
       const { lastID } = await dbRun(
@@ -235,7 +223,8 @@ async function backfillAccounts(db, { log = () => {} } = {}) {
       const row = bills.find((b) => b.id === id);
       const next = await dbGet(
         db,
-        `SELECT id FROM bills WHERE account_id = ? AND due_date > ? AND id NOT IN (${group.billIds.map(() => '?').join(',')})
+        `SELECT id FROM bills WHERE account_id = ? AND due_date > ? AND status IN ('pending', 'overdue', 'partial')
+           AND id NOT IN (${group.billIds.map(() => '?').join(',')})
          ORDER BY CASE WHEN COALESCE(recurring, 'none') = 'none' THEN 1 ELSE 0 END, due_date, id LIMIT 1`,
         [account.id, row.due_date, ...group.billIds]
       );
@@ -255,4 +244,4 @@ async function backfillAccounts(db, { log = () => {} } = {}) {
   return { accounts: accountsCreated, payments: paymentsCreated, collapses, existingAccountIds: [...existingAccountIds] };
 }
 
-module.exports = { planBackfill, backfillAccounts, accountKey, accountRefFrom, matchAccount, adoptAccountNumber };
+module.exports = { planBackfill, backfillAccounts, accountKey, accountRefFrom, matchAccount };

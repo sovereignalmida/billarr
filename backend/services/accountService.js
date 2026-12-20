@@ -16,7 +16,7 @@
 const { dbGet, dbAll, dbRun } = require('../db');
 const { OPEN_STATUSES, VALID_RECURRING, BILLING_MODES, EPSILON, ROLLOVER_LEAD_DAYS } = require('../constants');
 const { nextDueDateStr, todayStr, addDaysStr, isValidDateStr, dayOfMonth, isMonthEnd } = require('../utils/dates');
-const { accountRefFrom, matchAccount, adoptAccountNumber } = require('../db/accountBackfill');
+const { accountRefFrom, matchAccount } = require('../db/accountBackfill');
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
@@ -806,10 +806,7 @@ class AccountService {
   async _createBillFromForm(data) {
     let account = data.account_id ? await this.getAccount(data.account_id) : null;
     if (data.account_id && !account) throw new HttpError(400, 'account_id not found');
-    if (!account) {
-      account = await this.findMatching(data.vendor, data.account_info);
-      await adoptAccountNumber(this.db, account, data.account_info);
-    }
+    if (!account) account = await this.findMatching(data.vendor, data.account_info);
 
     const recurring = data.recurring || 'none';
     if (!account) {
