@@ -151,9 +151,16 @@ class StatementService {
         // off the total is still in the bill's own numbers. Keep it from now on.
         let absorbed = existing.absorbed_balance;
         if (absorbed == null) {
-          absorbed = existing.new_charges == null && bill.cycle_charges != null
-            ? Math.max(0, round2(bill.amount - bill.cycle_charges))
-            : await this.accounts._absorbedBalance(bill.id, existing.statement_date);
+          // Recording took max(past due, absorbed) off the total. An offset
+          // above the past due is the absorbed balance; one equal to it only
+          // bounds it, so the absorbed bills fill in up to that bound.
+          const live = await this.accounts._absorbedBalance(bill.id, existing.statement_date);
+          const offset = existing.new_charges == null && bill.cycle_charges != null
+            ? Math.max(0, round2(bill.amount - bill.cycle_charges)) : null;
+          const oldPastDue = round2(bill.past_due_amount || 0);
+          if (offset == null) absorbed = live;
+          else if (offset > oldPastDue + 0.005) absorbed = offset;
+          else absorbed = Math.min(live, offset);
           await dbRun(this.db, 'UPDATE statements SET absorbed_balance = ? WHERE id = ?', [absorbed, id]);
         }
         await dbRun(

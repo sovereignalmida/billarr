@@ -357,3 +357,14 @@ test('migration 015 adds absorbed_balance to statements', async () => {
   const cols = (await dbAll(db, 'PRAGMA table_info(statements)')).map((c) => c.name);
   assert.ok(cols.includes('absorbed_balance'));
 });
+
+test('an older statement whose offset is only its past due keeps charges tracking past due', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-12-01');
+  const acct = await svc.accounts.createAccount({ name: 'Visa', vendor: 'Visa', recurring: 'monthly' });
+  const st = await svc.statements.record(acct.id, { statement_date: '2026-12-01', due_date: '2026-12-20', total_due: 100, past_due_amount: 40 });
+  assert.equal((await svc.accounts.getBill(st.bill_id)).cycle_charges, 60);
+  await dbRun(db, 'UPDATE statements SET absorbed_balance = NULL');
+  await svc.statements.update(st.id, { past_due_amount: 20 });
+  assert.equal((await svc.accounts.getBill(st.bill_id)).cycle_charges, 80);
+});
