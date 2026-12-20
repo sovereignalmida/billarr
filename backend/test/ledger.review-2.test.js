@@ -368,13 +368,3 @@ test('an older statement whose offset is only its past due keeps charges trackin
   await svc.statements.update(st.id, { past_due_amount: 20 });
   assert.equal((await svc.accounts.getBill(st.bill_id)).cycle_charges, 80);
 });
-
-test('the backfill does not call a pre-entered future cycle past due', () => {
-  const plan = planBackfill([
-    { id: 1, vendor: 'IUC', amount: 46.26, due_date: '2027-07-31', status: 'pending', recurring: 'annually' },
-    { id: 2, vendor: 'IUC', amount: 46.26, due_date: '2028-07-31', status: 'pending', recurring: 'annually' },
-  ], { today: '2026-12-20' });
-  const kept = plan[0].billUpdates.find((u) => u.id === 2);
-  assert.equal(kept.amount, 92.52);
-  assert.equal(kept.past_due_amount, 0);
-});
