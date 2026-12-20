@@ -137,26 +137,32 @@ class StatementService {
       );
       const bill = await dbGet(this.db, 'SELECT * FROM bills WHERE statement_id = ?', [id]);
       if (bill && bill.status !== 'rolled_over') {
-        // Same past-due rule as record(), capped at the total.
-        let pastDue = s.past_due_amount;
-        if (pastDue == null && s.previous_balance != null && s.payments_received != null) {
-          pastDue = Math.max(0, round2(s.previous_balance - s.payments_received));
-        }
-        if (pastDue == null) pastDue = bill.past_due_amount;
-        pastDue = Math.max(0, Math.min(pastDue || 0, Math.max(0, s.total_due)));
+        // Same past-due rule as record(), capped at the total. The old
+        // statement goes through the same rule, so an edit that leaves the
+        // numbers alone changes nothing.
         const old = this._normalise(existing);
-        const chargesInputsSame = s.new_charges == null && old.new_charges == null
-          && s.total_due === old.total_due && pastDue === round2(bill.past_due_amount || 0);
+        const pastDueOf = (st) => {
+          let pd = st.past_due_amount;
+          if (pd == null && st.previous_balance != null && st.payments_received != null) {
+            pd = Math.max(0, round2(st.previous_balance - st.payments_received));
+          }
+          if (pd == null) pd = bill.past_due_amount;
+          return Math.max(0, Math.min(pd || 0, Math.max(0, st.total_due)));
+        };
+        const pastDue = pastDueOf(s);
+        const shift = round2((s.total_due - old.total_due) - (pastDue - pastDueOf(old)));
         await dbRun(
           this.db,
           'UPDATE bills SET due_date = ?, amount = ?, past_due_amount = ?, cycle_charges = ? WHERE id = ?',
           [s.due_date, Math.max(0, s.total_due), pastDue,
            s.new_charges != null
              ? cycleChargesOf(s)
-             : chargesInputsSame
-               ? bill.cycle_charges
-               // Same rule as when it was recorded: the total less what it
-               // absorbed, with payments split at the original statement date.
+             : old.new_charges == null
+               // Move the inferred charges by what changed in the total and
+               // past due; what the statement absorbed is unchanged.
+               ? Math.max(0, round2((bill.cycle_charges || 0) + shift))
+               // Explicit new charges were cleared: work them out from the
+               // bills the statement absorbed.
                : Math.max(0, round2(Math.max(0, s.total_due)
                    - Math.max(pastDue, await this.accounts._absorbedBalance(bill.id, existing.statement_date)))),
            bill.id]

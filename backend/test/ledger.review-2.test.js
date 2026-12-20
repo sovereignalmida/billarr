@@ -308,4 +308,10 @@ test('editing a statement note leaves its charges alone; editing its numbers red
   await svc.statements.update(st.id, { payments_received: 100 });
   bill = await svc.accounts.getBill(st.bill_id);
   assert.equal(bill.past_due_amount, 0);
+  assert.equal(bill.cycle_charges, 150);
+
+  // Moving the statement date and then the total shifts charges by the edit only.
+  await svc.statements.update(st.id, { statement_date: '2026-12-05' });
+  await svc.statements.update(st.id, { total_due: 160 });
+  assert.equal((await svc.accounts.getBill(st.bill_id)).cycle_charges, 160);
 });
