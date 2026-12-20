@@ -210,6 +210,12 @@ const MIGRATIONS = [
     name: '014_accounts_due_day',
     sql: [],
     run: (db) => ensureAccountColumns(db),
+  },
+  {
+    // statements.absorbed_balance, for databases that already ran 014.
+    name: '015_statements_absorbed_balance',
+    sql: [],
+    run: (db) => ensureAccountColumns(db),
   }
 ];
 

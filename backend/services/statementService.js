@@ -147,9 +147,15 @@ class StatementService {
           return Math.max(0, Math.min(pd || 0, Math.max(0, st.total_due)));
         };
         const pastDue = pastDueOf(s);
-        const absorbed = existing.absorbed_balance != null
-          ? existing.absorbed_balance
-          : await this.accounts._absorbedBalance(bill.id, existing.statement_date);
+        // Statements recorded before the figure was kept: what recording took
+        // off the total is still in the bill's own numbers. Keep it from now on.
+        let absorbed = existing.absorbed_balance;
+        if (absorbed == null) {
+          absorbed = existing.new_charges == null && bill.cycle_charges != null
+            ? Math.max(0, round2(bill.amount - bill.cycle_charges))
+            : await this.accounts._absorbedBalance(bill.id, existing.statement_date);
+          await dbRun(this.db, 'UPDATE statements SET absorbed_balance = ? WHERE id = ?', [absorbed, id]);
+        }
         await dbRun(
           this.db,
           'UPDATE bills SET due_date = ?, amount = ?, past_due_amount = ?, cycle_charges = ? WHERE id = ?',

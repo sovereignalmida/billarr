@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One-off bills for a vendor with a recurring account (an equipment fee, say) stay separate and don't change the series
 - The bill form accepts only `pending`, `paid` and `overdue`; `partial` and `rolled_over` are set by the ledger. CSV import of a Billarr export keeps rolled-over bills and brings partly paid ones back as unpaid (the CSV has no payment amounts); exports now include `past_due_amount`
 - Pause (`on_hold`) and snooze work per bill as before; a paused account opens no new cycles, and the Telegram bot treats rolled-over bills as settled and shows what is left to pay
-- Migrations are `012_accounts_statements_payments` and `013_backfill_accounts`, after `009`-`011` from 2.2.x; `014_accounts_due_day` adds two account columns to databases from pre-release builds
+- Migrations are `012_accounts_statements_payments` and `013_backfill_accounts`, after `009`-`011` from 2.2.x; `014_accounts_due_day` and `015_statements_absorbed_balance` add columns to databases from pre-release builds
 
 ---
 

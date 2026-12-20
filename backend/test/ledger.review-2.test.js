@@ -334,3 +334,26 @@ test('statement edits work charges out the way recording does, whatever the edit
   await svc.statements.update(jan.id, { past_due_amount: 20 });
   assert.equal(await charges(), 50);
 });
+
+test('a statement recorded before absorbed balances were kept edits without drifting', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-12-01');
+  const acct = await svc.accounts.createAccount({ name: 'Visa', vendor: 'Visa', recurring: 'monthly' });
+  const dec = await svc.statements.record(acct.id, { statement_date: '2026-12-01', due_date: '2027-01-15', total_due: 100 });
+  svc.setToday('2027-01-01');
+  const jan = await svc.statements.record(acct.id, { statement_date: '2027-01-01', due_date: '2027-02-15', total_due: 150 });
+  await dbRun(db, 'UPDATE statements SET absorbed_balance = NULL');
+  // History changes under it: the December bill no longer points at January.
+  await dbRun(db, 'UPDATE bills SET superseded_by = NULL WHERE id = ?', [dec.bill_id]);
+  await svc.statements.update(jan.id, { notes: 'checked' });
+  assert.equal((await svc.accounts.getBill(jan.bill_id)).cycle_charges, 50);
+});
+
+test('migration 015 adds absorbed_balance to statements', async () => {
+  const db = new sqlite3.Database(':memory:');
+  await dbRun(db, 'CREATE TABLE accounts (id INTEGER PRIMARY KEY, due_day INTEGER, skip_through TEXT)');
+  await dbRun(db, 'CREATE TABLE statements (id INTEGER PRIMARY KEY)');
+  await MIGRATIONS.find((x) => x.name === '015_statements_absorbed_balance').run(db);
+  const cols = (await dbAll(db, 'PRAGMA table_info(statements)')).map((c) => c.name);
+  assert.ok(cols.includes('absorbed_balance'));
+});
