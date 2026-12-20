@@ -134,9 +134,12 @@ function planBackfill(bills, { today = todayStr() } = {}) {
       for (const b of rolled) {
         Object.assign(billUpdates.get(b.id), { status: 'rolled_over', superseded_by: keep.id });
       }
+      // Only bills already due count as past due; a pre-entered future cycle
+      // is carried, not late.
+      const overdue = round2(rolled.filter((b) => b.due_date < today).reduce((s, b) => s + Number(b.amount), 0));
       Object.assign(billUpdates.get(keep.id), {
         amount: round2(Number(keep.amount) + carried),
-        past_due_amount: carried,
+        past_due_amount: overdue,
       });
       collapse = {
         vendor: account.vendor,
