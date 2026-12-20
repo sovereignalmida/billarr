@@ -1,13 +1,18 @@
 const path = require('path');
 const fs = require('fs');
 
-// accounts.due_day / skip_through arrived after the first pre-release ledger
-// builds; 013 and 014 both make sure they exist.
+// Columns that arrived after the first pre-release ledger builds
+// (accounts.due_day / skip_through, statements.absorbed_balance); 013 and 014
+// both make sure they exist.
 async function ensureAccountColumns(db) {
   const { dbAll, dbRun } = require('../db');
   const cols = new Set((await dbAll(db, 'PRAGMA table_info(accounts)')).map((c) => c.name));
   if (!cols.has('due_day')) await dbRun(db, 'ALTER TABLE accounts ADD COLUMN due_day INTEGER');
   if (!cols.has('skip_through')) await dbRun(db, 'ALTER TABLE accounts ADD COLUMN skip_through TEXT');
+  const stCols = new Set((await dbAll(db, 'PRAGMA table_info(statements)')).map((c) => c.name));
+  if (stCols.size && !stCols.has('absorbed_balance')) {
+    await dbRun(db, 'ALTER TABLE statements ADD COLUMN absorbed_balance REAL');
+  }
 }
 
 const MIGRATIONS = [
@@ -157,6 +162,7 @@ const MIGRATIONS = [
         source             TEXT NOT NULL DEFAULT 'manual',
         inbound_message_id INTEGER,
         notes              TEXT,
+        absorbed_balance   REAL,
         created_at         DATETIME DEFAULT CURRENT_TIMESTAMP,
         UNIQUE (account_id, statement_date)
       )`,

@@ -137,10 +137,7 @@ class StatementService {
       );
       const bill = await dbGet(this.db, 'SELECT * FROM bills WHERE statement_id = ?', [id]);
       if (bill && bill.status !== 'rolled_over') {
-        // Same past-due rule as record(), capped at the total. The old
-        // statement goes through the same rule, so an edit that leaves the
-        // numbers alone changes nothing.
-        const old = this._normalise(existing);
+        // Same past-due rule as record(), capped at the total.
         const pastDueOf = (st) => {
           let pd = st.past_due_amount;
           if (pd == null && st.previous_balance != null && st.payments_received != null) {
@@ -150,21 +147,17 @@ class StatementService {
           return Math.max(0, Math.min(pd || 0, Math.max(0, st.total_due)));
         };
         const pastDue = pastDueOf(s);
-        const shift = round2((s.total_due - old.total_due) - (pastDue - pastDueOf(old)));
+        const absorbed = existing.absorbed_balance != null
+          ? existing.absorbed_balance
+          : await this.accounts._absorbedBalance(bill.id, existing.statement_date);
         await dbRun(
           this.db,
           'UPDATE bills SET due_date = ?, amount = ?, past_due_amount = ?, cycle_charges = ? WHERE id = ?',
           [s.due_date, Math.max(0, s.total_due), pastDue,
            s.new_charges != null
              ? cycleChargesOf(s)
-             : old.new_charges == null
-               // Move the inferred charges by what changed in the total and
-               // past due; what the statement absorbed is unchanged.
-               ? Math.max(0, round2((bill.cycle_charges || 0) + shift))
-               // Explicit new charges were cleared: work them out from the
-               // bills the statement absorbed.
-               : Math.max(0, round2(Math.max(0, s.total_due)
-                   - Math.max(pastDue, await this.accounts._absorbedBalance(bill.id, existing.statement_date)))),
+             // The rule record() used: the total less what it absorbed.
+             : Math.max(0, round2(Math.max(0, s.total_due) - Math.max(pastDue, absorbed))),
            bill.id]
         );
         await this.accounts._settleCredit(bill.account_id);

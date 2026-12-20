@@ -539,6 +539,12 @@ class AccountService {
       carried += b.amount - paid;
     }
     carried = round2(carried);
+    // The vendor's own earlier charges this statement absorbed; kept on the
+    // statement so edits work its charges out the same way.
+    const absorbedReal = round2(overdueAtStatement + statementsNotDue);
+    if (fields.statement_id) {
+      await dbRun(this.db, 'UPDATE statements SET absorbed_balance = ? WHERE id = ?', [absorbedReal, fields.statement_id]);
+    }
     const carriedPositive = Math.max(0, carried);
 
     const base = round2(fields.amount);
@@ -551,7 +557,7 @@ class AccountService {
     const cycleCharges = fields.cycle_charges != null
       ? fields.cycle_charges
       // The absorbed balance comes off once, whichever figure states it.
-      : (carry === 'add' ? base : Math.max(0, round2(base - Math.max(pastDue, overdueAtStatement + statementsNotDue))));
+      : (carry === 'add' ? base : Math.max(0, round2(base - Math.max(pastDue, absorbedReal))));
 
     const bill = await this._insertBill(account, {
       ...fields,

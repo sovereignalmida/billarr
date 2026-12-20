@@ -315,3 +315,22 @@ test('editing a statement note leaves its charges alone; editing its numbers red
   await svc.statements.update(st.id, { total_due: 160 });
   assert.equal((await svc.accounts.getBill(st.bill_id)).cycle_charges, 160);
 });
+
+test('statement edits work charges out the way recording does, whatever the edit history', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-12-01');
+  const acct = await svc.accounts.createAccount({ name: 'Visa', vendor: 'Visa', recurring: 'monthly' });
+  await svc.statements.record(acct.id, { statement_date: '2026-12-01', due_date: '2027-01-15', total_due: 100 });
+  svc.setToday('2027-01-01');
+  const jan = await svc.statements.record(acct.id, { statement_date: '2027-01-01', due_date: '2027-02-15', total_due: 150 });
+  const charges = async () => (await svc.accounts.getBill(jan.bill_id)).cycle_charges;
+  assert.equal(await charges(), 50);
+
+  await svc.statements.update(jan.id, { total_due: 80 });
+  assert.equal(await charges(), 0);
+  await svc.statements.update(jan.id, { total_due: 150 });
+  assert.equal(await charges(), 50);
+
+  await svc.statements.update(jan.id, { past_due_amount: 20 });
+  assert.equal(await charges(), 50);
+});
