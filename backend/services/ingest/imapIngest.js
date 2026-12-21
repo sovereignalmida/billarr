@@ -10,6 +10,8 @@ const { encryptSecret, decryptSecret, secretKeyConfigured } = require('../../uti
 const { HttpError } = require('../accountService');
 
 const MAX_PER_POLL = 50;
+// Same cap as the upload endpoint: bigger mail is left in the mailbox.
+const MAX_MESSAGE_BYTES = 25 * 1024 * 1024;
 const TICK_MS = 60 * 1000;
 
 function defaultClientFactory(config) {
@@ -169,7 +171,7 @@ class ImapIngest {
   async pollOnce() {
     if (this.running) return { skipped: true };
     this.running = true;
-    const result = { fetched: 0, added: 0, duplicates: 0, errors: 0 };
+    const result = { fetched: 0, added: 0, duplicates: 0, errors: 0, oversized: 0 };
     let client = null;
     try {
       const config = await this._config();
@@ -179,6 +181,15 @@ class ImapIngest {
       try {
         const uids = ((await client.search({ seen: false }, { uid: true })) || []).slice(0, MAX_PER_POLL);
         for (const uid of uids) {
+          // Size first, so one huge email can't exhaust memory.
+          const head = await client.fetchOne(String(uid), { size: true }, { uid: true });
+          if (head && head.size > MAX_MESSAGE_BYTES) {
+            result.oversized++;
+            console.warn(`⚠️ Email ingest: skipped UID ${uid}, ${Math.round(head.size / 1048576)} MB is over the 25 MB limit`);
+            // Marked read and left where it is, so it isn't fetched again.
+            await client.messageFlagsAdd(String(uid), ['\\Seen'], { uid: true });
+            continue;
+          }
           const msg = await client.fetchOne(String(uid), { source: true, internalDate: true }, { uid: true });
           if (!msg || !msg.source) continue;
           result.fetched++;
@@ -197,7 +208,10 @@ class ImapIngest {
       } finally {
         lock.release();
       }
-      await dbRun(this.db, 'UPDATE ingest_settings SET last_poll_at = ?, last_error = NULL WHERE id = 1', [new Date().toISOString()]);
+      const note = result.oversized
+        ? `Skipped ${result.oversized} email(s) over 25 MB: marked read and left in the mailbox. Save them as .eml and upload, or forward a smaller copy.`
+        : null;
+      await dbRun(this.db, 'UPDATE ingest_settings SET last_poll_at = ?, last_error = ? WHERE id = 1', [new Date().toISOString(), note]);
     } catch (err) {
       const message = err.responseText || err.message;
       await dbRun(this.db, 'UPDATE ingest_settings SET last_poll_at = ?, last_error = ? WHERE id = 1', [new Date().toISOString(), message]);

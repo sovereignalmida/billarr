@@ -144,7 +144,7 @@ test('inbox: applying a statement and a payment goes through the ledger', async 
   const { db, svc, inbox } = await setup('2026-12-15');
   const power = await svc.accounts.createAccount({ name: 'Bright Power', vendor: 'Bright Power', recurring: 'monthly' });
   const stmt = await inbox.ingestRaw(F.statementEn);
-  await assert.rejects(inbox.apply(stmt.id, { type: 'statement', data: {} }), /Link this message/);
+  await assert.rejects(inbox.apply(stmt.id, { type: 'statement', data: { statement_date: '2026-12-10', due_date: '2027-01-12', total_due: 142.37 } }), /Link this message/);
 
   const r = await inbox.apply(stmt.id, {
     type: 'statement', account_id: power.id,
@@ -491,5 +491,59 @@ test('imap: mail stored before a mid-poll failure is still announced', async () 
   await ingest.saveSettings({ imap_host: 'imap.example', imap_user: 'u', imap_password: 'p' });
   await assert.rejects(ingest.pollOnce(), /connection reset/);
   assert.deepEqual(notified, [2]);
+  if (prev) process.env.BILLARR_SECRET_KEY = prev; else delete process.env.BILLARR_SECRET_KEY;
+});
+
+test('apply: a rejected form leaves no account link or sender rule behind', async () => {
+  const { db, svc, inbox } = await setup();
+  const acct = await svc.accounts.createAccount({ name: 'Power', vendor: 'Power' });
+  const m = await inbox.ingestRaw(F.paymentEn);
+  await assert.rejects(inbox.apply(m.id, { type: 'payment', account_id: acct.id, rule: 'domain', data: { amount: -1 } }), /positive/);
+  assert.deepEqual(await dbAll(db, 'SELECT * FROM account_senders'), []);
+  const after = await dbGet(db, 'SELECT state, account_id, applied_ref FROM inbound_messages WHERE id = ?', [m.id]);
+  assert.equal(after.state, 'needs_review');
+  assert.equal(after.account_id, null);
+  assert.equal(after.applied_ref, null);
+});
+
+test('recover: a past-due apply cut off after its statement still flags the account', async () => {
+  const { db, svc, inbox } = await setup();
+  const acct = await svc.accounts.createAccount({ name: 'Power', vendor: 'Power' });
+  const m = await inbox.ingestRaw(F.pastDueEn);
+  await inbox.link(m.id, { account_id: acct.id, rule: 'none' });
+  // Simulate a crash between the statement write and the flag.
+  await dbRun(db, `UPDATE inbound_messages SET state = 'applying', applied_ref = ? WHERE id = ?`, [JSON.stringify({ type: 'past_due', pending: true }), m.id]);
+  await svc.statements.record(acct.id, { statement_date: '2026-12-15', due_date: '2027-01-05', total_due: 100, source: 'email', inbound_message_id: m.id });
+  await inbox.recover();
+  const row = await dbGet(db, 'SELECT state, applied_ref FROM inbound_messages WHERE id = ?', [m.id]);
+  assert.equal(row.state, 'applied');
+  assert.equal(JSON.parse(row.applied_ref).type, 'past_due');
+  assert.equal((await svc.accounts.getAccount(acct.id)).at_risk, 1);
+});
+
+test('imap: an email over 25 MB is marked read without downloading it', async () => {
+  const prev = process.env.BILLARR_SECRET_KEY;
+  process.env.BILLARR_SECRET_KEY = 'test-key-0123456789';
+  const { db, inbox } = await setup();
+  const box = fakeMailbox([F.statementEn, F.paymentEn]);
+  let sourceFetches = 0;
+  const factory = (config) => {
+    const c = box.factory(config);
+    const inner = c.fetchOne;
+    c.fetchOne = async (uid, query) => {
+      if (query.size) return { size: uid === '1' ? 30 * 1024 * 1024 : 2000 };
+      sourceFetches++;
+      return inner(uid, query);
+    };
+    return c;
+  };
+  const ingest = new ImapIngest(db, inbox, { clientFactory: factory });
+  await ingest.saveSettings({ imap_host: 'imap.example', imap_user: 'u', imap_password: 'p', enabled: true });
+  const r = await ingest.pollOnce();
+  assert.equal(r.oversized, 1);
+  assert.equal(r.added, 1);
+  assert.equal(sourceFetches, 1);
+  assert.deepEqual(box.state.flagged.map(([uid]) => uid).sort(), ['1', '2']);
+  assert.match((await ingest.getSettings()).last_error, /over 25 MB/);
   if (prev) process.env.BILLARR_SECRET_KEY = prev; else delete process.env.BILLARR_SECRET_KEY;
 });

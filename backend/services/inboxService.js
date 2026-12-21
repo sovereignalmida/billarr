@@ -121,14 +121,20 @@ class InboxService {
   async _settleApplying(id) {
     const payment = await dbGet(this.db, 'SELECT MIN(COALESCE(split_of, id)) AS id FROM payments WHERE inbound_message_id = ?', [id]);
     const statement = await dbGet(this.db, 'SELECT id FROM statements WHERE inbound_message_id = ? ORDER BY id LIMIT 1', [id]);
+    const row = await dbGet(this.db, 'SELECT account_id, applied_ref FROM inbound_messages WHERE id = ?', [id]);
+    let intent = null;
+    try { intent = row && row.applied_ref ? JSON.parse(row.applied_ref) : null; } catch (_) { intent = null; }
     if ((payment && payment.id) || statement) {
-      const ref = { type: payment && payment.id ? 'payment' : 'statement', partial: true };
+      const type = intent && intent.type ? intent.type : (payment && payment.id ? 'payment' : 'statement');
+      const ref = { type, partial: true };
       if (payment && payment.id) ref.payment_id = payment.id;
       if (statement) ref.statement_id = statement.id;
+      // A past-due notice whose statement got recorded still flags the account.
+      if (type === 'past_due' && row.account_id) await dbRun(this.db, 'UPDATE accounts SET at_risk = 1 WHERE id = ?', [row.account_id]);
       await dbRun(this.db, `UPDATE inbound_messages SET state = 'applied', applied_ref = ? WHERE id = ? AND state = 'applying'`, [JSON.stringify(ref), id]);
       return true;
     }
-    await dbRun(this.db, `UPDATE inbound_messages SET state = 'needs_review' WHERE id = ? AND state = 'applying'`, [id]);
+    await dbRun(this.db, `UPDATE inbound_messages SET state = 'needs_review', applied_ref = NULL WHERE id = ? AND state = 'applying'`, [id]);
     return false;
   }
 
@@ -307,12 +313,8 @@ class InboxService {
 
     const ref = { type };
     try {
-      if (account_id && Number(account_id) !== msg.account_id) {
-        await this.link(id, { account_id, rule }, { applying: true });
-        msg = await this._get(id);
-      }
-      if (!msg.account_id) throw new HttpError(400, 'Link this message to an account first');
-
+      // Check the form before linking, so a rejected apply leaves no
+      // account link or sender rule behind.
       const withStatement = type === 'statement' || (type === 'past_due' && data && data.total_due != null && data.total_due !== '');
       if (withStatement) {
         const errors = await this.statements.validate(data);
@@ -322,6 +324,17 @@ class InboxService {
         const errors = await this.accounts.validatePayment(data);
         if (errors.length) throw new HttpError(400, errors.join('; '));
       }
+
+      if (account_id && Number(account_id) !== msg.account_id) {
+        await this.link(id, { account_id, rule }, { applying: true });
+        msg = await this._get(id);
+      }
+      if (!msg.account_id) throw new HttpError(400, 'Link this message to an account first');
+
+      // Remember what is being applied, so recovery after a crash can finish
+      // it (a past-due notice still sets its flag).
+      await dbRun(this.db, `UPDATE inbound_messages SET applied_ref = ? WHERE id = ? AND state = 'applying'`, [JSON.stringify({ type, pending: true }), msg.id]);
+
       if (withStatement) {
         const r = await this.statements.record(msg.account_id, { ...data, source: 'email', inbound_message_id: msg.id });
         ref.statement_id = r.id;
