@@ -543,7 +543,8 @@ test('imap: an email over 25 MB is marked read without downloading it', async ()
   assert.equal(r.oversized, 1);
   assert.equal(r.added, 1);
   assert.equal(sourceFetches, 1);
-  assert.deepEqual(box.state.flagged.map(([uid]) => uid).sort(), ['1', '2']);
+  assert.deepEqual(box.state.flagged.map(([uid, flags]) => [uid, flags]).sort(), [['1', ['\\Seen']], ['2', ['\\Seen']]]);
+  assert.equal(box.state.flagged[0][1][0], '\\' + 'Seen'); // one backslash: the real IMAP flag
   assert.match((await ingest.getSettings()).last_error, /over 25 MB/);
   if (prev) process.env.BILLARR_SECRET_KEY = prev; else delete process.env.BILLARR_SECRET_KEY;
 });
