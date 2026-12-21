@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-21
+
 ### Added
 - **Email ingest (Phase 2 of accounts & email ingest)**: Billarr checks an IMAP mailbox you forward bill emails to and puts them in a new **Inbox** for review. Nothing changes a balance until you apply it. See `EMAIL_INGEST.md`
 - **Inbox view**: emails grouped as To review, Unmatched, Applied, Ignored and Errors, with a count badge in the nav. Each email shows the matched account, what kind of email it looks like (bill/statement, payment, past-due notice) and the amount and due date it found, pre-filled in the statement or payment form
@@ -20,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Backend image now runs Node 22** (`node:22-alpine`, was Node 18). The email libraries need Node 20 or newer
 - The IMAP password is stored encrypted and needs a new env var, `BILLARR_SECRET_KEY` (16+ characters). It's only needed if you turn on email ingest
+- Mailbox emails over 25 MB are left in the mailbox, marked read, and reported on the Settings → Email tab
 - `/api/backup` is now `version: 3` and includes inbox messages and sender rules (not the raw `.eml` files, which stay in `data/inbox/`)
 
 ## [2.3.0] - 2026-12-20
