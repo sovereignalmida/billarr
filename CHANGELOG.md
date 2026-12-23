@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-23
+
+### Fixed
+- **Email ingest**: a bill forwarded more than once (vendor → partner → you → Billarr) now matches the vendor instead of the person who passed it on. Billarr follows nested forwards, reads "On ... <address> wrote:" lines (Proton Mail, Gmail), and doesn't mistake a quoted conversation inside a forwarded bill for another forward
+
 ## [2.4.0] - 2026-12-21
 
 ### Added
