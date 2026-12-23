@@ -102,36 +102,34 @@ function senderIn(text) {
  * (Gmail filters, server rules) keeps the original From header, so it needs
  * no unwrapping.
  */
-function unwrapForward({ subject, text }) {
+function unwrapForward({ subject, text, fromAddress }) {
   const body = String(text || '');
   const looksForwarded = /^\s*(fwd?|enc|tr)\s*:/i.test(subject || '');
+  // People already in the chain: a sender seen again further down is a
+  // quoted conversation (the vendor answering them), not another forward.
+  const chain = new Set(fromAddress ? [String(fromAddress).toLowerCase()] : []);
   let found = null;
-  let pos = 0;
   let marker = firstMarker(body, 0);
   // A reply quoting "On ... you wrote:" is not a forward.
   if (!marker && !looksForwarded) return null;
-  if (!marker && looksForwarded) {
+  if (!marker) {
     // A Fwd: subject without a marker: the first sender line in the body.
     const hit = senderIn(body);
     if (!hit) return null;
     found = hit;
-    pos = hit.end;
-    marker = firstMarker(body, pos);
+    chain.add(hit.email.toLowerCase());
+    marker = firstMarker(body, hit.end);
   }
-  for (let depth = 0; depth < MAX_DEPTH; depth++) {
-    // Each level: a marker followed by its sender, or an "On ... wrote:" line.
-    const window = marker ? body.slice(marker.end, marker.end + HEADER_WINDOW) : null;
-    const afterMarker = window != null ? senderIn(window) : null;
-    const wroteRe = new RegExp(WROTE_LINE.source, WROTE_LINE.flags + 'g');
-    wroteRe.lastIndex = pos;
-    const wrote = wroteRe.exec(body);
-    let next = null;
-    if (afterMarker) next = { email: afterMarker.email, name: afterMarker.name, end: marker.end + afterMarker.end, at: marker.index };
-    if (wrote && (!next || wrote.index < next.at)) next = { email: wrote[1], name: '', end: wrote.index + wrote[0].length, at: wrote.index };
-    if (!next) break;
-    found = next;
-    pos = next.end;
-    marker = firstMarker(body, pos);
+  // Each level is a forward marker followed by its sender (a From:/De: line
+  // or an "On ... wrote:" line in the header block right after it).
+  for (let depth = 0; marker && depth < MAX_DEPTH; depth++) {
+    const hit = senderIn(body.slice(marker.end, marker.end + HEADER_WINDOW));
+    if (!hit) break;
+    const email = hit.email.toLowerCase();
+    if (chain.has(email)) break;
+    chain.add(email);
+    found = hit;
+    marker = firstMarker(body, marker.end + hit.end);
   }
   if (!found) return null;
   return { address: found.email.toLowerCase(), name: found.name, domain: domainOf(found.email) };

@@ -571,3 +571,28 @@ test('inbox: a double-forwarded bill matches the vendor through its sender rule'
   assert.equal(row.account_id, telco.id);
 });
 
+test('parser: a quoted conversation inside a forwarded bill keeps the vendor as sender', async () => {
+  const fwd = (body) => parse.parseRaw(F.forwardedPt.replace(/Ver em baixo\.[\s\S]*$/, body.replace(/\n/g, '\r\n') + '\r\n'));
+  // The vendor answered the owner; the forward carries that thread.
+  const m1 = await fwd(`---------- Forwarded message ---------
+From: Billing <billing@vendor.example>
+Subject: Re: my invoice
+
+Your invoice is attached. Amount due: 42,00 EUR.
+
+On Mon, 14 Dec 2026 at 10:00 owner@personal.example wrote:
+> Can you resend my invoice?`);
+  assert.equal(parse.unwrapForward(m1).address, 'billing@vendor.example');
+  // Outlook-style quoting of the owner's own message.
+  const m2 = await fwd(`---------- Forwarded message ---------
+From: Billing <billing@vendor.example>
+Subject: RE: my invoice
+
+Amount due: 42,00 EUR.
+
+-----Original Message-----
+From: Casa Owner <owner@personal.example>
+Subject: my invoice`);
+  assert.equal(parse.unwrapForward(m2).address, 'billing@vendor.example');
+});
+
