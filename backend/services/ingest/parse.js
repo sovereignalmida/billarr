@@ -55,15 +55,21 @@ function htmlToText(html) {
 
 // ─── Forwarded mail ─────────────────────────────────────────────────────────
 
-const FORWARD_MARKERS = [
-  /-{3,}\s*forwarded message\s*-{3,}/i,          // Gmail
+// Explicit forward markers: whatever follows was forwarded.
+const FORWARD_MARKERS_EXPLICIT = [
+  /-{3,}\s*forwarded message\s*-{3,}/i,          // Gmail, Proton
   /-{3,}\s*mensagem encaminhada\s*-{3,}/i,       // Gmail (pt)
   /begin forwarded message:/i,                   // Apple Mail
   /in[ií]cio da mensagem reencaminhada:/i,       // Apple Mail (pt)
-  /-{3,}\s*original message\s*-{3,}/i,           // Outlook
+];
+// Also used for reply history, so below the top level they only count when
+// the message that contains them was itself a forward.
+const FORWARD_MARKERS_AMBIGUOUS = [
+  /-{3,}\s*original message\s*-{3,}/i,           // Outlook, Proton
   /-{3,}\s*mensagem original\s*-{3,}/i,
   /^_{10,}\s*$/m,                                // Outlook separator before From:/De:
 ];
+const FORWARD_MARKERS = [...FORWARD_MARKERS_EXPLICIT, ...FORWARD_MARKERS_AMBIGUOUS];
 const FROM_LINE = /^[>\s*]*(?:from|de|von)\s*:\s*\**\s*(.+)$/im;
 const EMAIL_IN = /<?([a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,})>?/i;
 
@@ -71,6 +77,8 @@ const EMAIL_IN = /<?([a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,})>?/i;
 // quoting) and the Portuguese "Em ... escreveu:" carry the sender inline.
 const WROTE_LINE = /^[>\s]*(?:on|em|le|am)\b[^\n]{0,160}?<?([a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,})>?[^\n@]{0,40}?(?:wrote|escreveu|a écrit|schrieb)\s*:?\s*$/im;
 const HEADER_WINDOW = 1500;
+const SUBJECT_LINE = /^[>\s*]*(?:subject|assunto|betreff)\s*:\s*\**\s*(.+)$/im;
+const FWD_SUBJECT = /^\s*(fwd?|enc|tr)\s*:/i;
 const MAX_DEPTH = 10;
 
 function firstMarker(body, from) {
@@ -79,7 +87,7 @@ function firstMarker(body, from) {
     const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
     g.lastIndex = from;
     const m = g.exec(body);
-    if (m && (!best || m.index < best.index)) best = { index: m.index, end: m.index + m[0].length };
+    if (m && (!best || m.index < best.index)) best = { index: m.index, end: m.index + m[0].length, explicit: FORWARD_MARKERS_EXPLICIT.includes(re) };
   }
   return best;
 }
@@ -123,13 +131,22 @@ function unwrapForward({ subject, text, fromAddress }) {
   // Each level is a forward marker followed by its sender (a From:/De: line
   // or an "On ... wrote:" line in the header block right after it).
   for (let depth = 0; marker && depth < MAX_DEPTH; depth++) {
-    const hit = senderIn(body.slice(marker.end, marker.end + HEADER_WINDOW));
+    const block = body.slice(marker.end, marker.end + HEADER_WINDOW);
+    const hit = senderIn(block);
     if (!hit) break;
     const email = hit.email.toLowerCase();
     if (chain.has(email)) break;
     chain.add(email);
     found = hit;
-    marker = firstMarker(body, marker.end + hit.end);
+    const next = firstMarker(body, marker.end + hit.end);
+    if (!next) break;
+    // Go deeper only through a forward: an explicit forward marker, or a
+    // message whose own Subject says it was forwarded. Otherwise the next
+    // marker starts reply history (the vendor answering someone).
+    const header = body.slice(marker.end, Math.min(next.index, marker.end + HEADER_WINDOW));
+    const subj = SUBJECT_LINE.exec(header);
+    if (!next.explicit && !(subj && FWD_SUBJECT.test(subj[1]))) break;
+    marker = next;
   }
   if (!found) return null;
   return { address: found.email.toLowerCase(), name: found.name, domain: domainOf(found.email) };

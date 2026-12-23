@@ -594,5 +594,16 @@ Amount due: 42,00 EUR.
 From: Casa Owner <owner@personal.example>
 Subject: my invoice`);
   assert.equal(parse.unwrapForward(m2).address, 'billing@vendor.example');
+  // The vendor's reply quotes a third person: still the vendor.
+  const m3 = await fwd(`---------- Forwarded message ---------
+From: Billing <billing@vendor.example>
+Subject: RE: invoice copy
+
+Amount due: 42,00 EUR.
+
+-----Original Message-----
+From: Accounts <accounts@personal.example>
+Subject: invoice copy`);
+  assert.equal(parse.unwrapForward(m3).address, 'billing@vendor.example');
 });
 
