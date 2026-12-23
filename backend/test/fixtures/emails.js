@@ -100,6 +100,29 @@ To: <owner@personal.example>
 A sua fatura no valor de 66,69 € está disponível. Vencimento: 29/12/2026.`,
   }),
 
+  // 6b. A forward of a forward (vendor → partner → owner → Billarr), in
+  // Proton's layout: the vendor only appears in an "On ... wrote:" line.
+  forwardedTwice: msg({
+    id: 'fwd-twice-1',
+    from: 'Casa Owner <owner@personal.example>',
+    subject: 'Fw: Fatura de dezembro - Conta 12345678',
+    body: `------- Forwarded Message -------
+From: Partner <partner@personal.example>
+Date: On Sunday, December 20th, 2026 at 11:48 AM
+Subject: Fw: Fatura de dezembro - Conta 12345678
+To: Casa Owner <owner@personal.example>
+
+> Sent from my phone.
+>
+> -------- Original Message --------
+> On Sunday, 12/20/26 at 11:34 apoio@telco.example wrote:
+>
+>> Fatura Eletrónica
+>>
+>> Valor a pagar: 80,45 EUR
+>> Data limite de pagamento: 08/01/2027`,
+  }),
+
   // 7. HTML-only, with a tracking pixel and a script.
   htmlOnly: msg({
     id: 'html-1',

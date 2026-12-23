@@ -548,3 +548,26 @@ test('imap: an email over 25 MB is marked read without downloading it', async ()
   assert.match((await ingest.getSettings()).last_error, /over 25 MB/);
   if (prev) process.env.BILLARR_SECRET_KEY = prev; else delete process.env.BILLARR_SECRET_KEY;
 });
+
+test('parser: a forward of a forward gives the innermost sender, not the person who passed it on', async () => {
+  const m = await parse.parseRaw(F.forwardedTwice);
+  const orig = parse.unwrapForward(m);
+  assert.equal(orig.address, 'apoio@telco.example');
+  assert.equal(orig.domain, 'telco.example');
+  // A reply that quotes "On ... wrote:" isn't a forward.
+  const reply = await parse.parseRaw(F.statementEn.replace('Subject: ', 'Subject: Re: ').replace(/\r\n\r\n/, '\r\n\r\nThanks.\r\n\r\nOn Mon, 14 Dec 2026 at 10:00 owner@personal.example wrote:\r\n> hi\r\n'));
+  assert.equal(parse.unwrapForward(reply), null);
+});
+
+test('inbox: a double-forwarded bill matches the vendor through its sender rule', async () => {
+  const { db, svc, inbox } = await setup();
+  const telco = await svc.accounts.createAccount({ name: 'Telco', vendor: 'Telco' });
+  const other = await svc.accounts.createAccount({ name: 'Water', vendor: 'Water' });
+  await dbRun(db, `INSERT INTO account_senders (account_id, pattern) VALUES (?, ?)`, [telco.id, 'apoio@telco.example']);
+  await dbRun(db, `INSERT INTO account_senders (account_id, pattern) VALUES (?, ?)`, [other.id, 'partner@personal.example']);
+  const r = await inbox.ingestRaw(F.forwardedTwice);
+  const row = await dbGet(db, 'SELECT original_from, account_id FROM inbound_messages WHERE id = ?', [r.id]);
+  assert.equal(row.original_from, 'apoio@telco.example');
+  assert.equal(row.account_id, telco.id);
+});
+

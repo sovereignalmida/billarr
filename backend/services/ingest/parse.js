@@ -67,26 +67,74 @@ const FORWARD_MARKERS = [
 const FROM_LINE = /^[>\s*]*(?:from|de|von)\s*:\s*\**\s*(.+)$/im;
 const EMAIL_IN = /<?([a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,})>?/i;
 
+// "On Sunday, 12/20/26 at 11:34 vendor@example.com wrote:" (Proton, Gmail
+// quoting) and the Portuguese "Em ... escreveu:" carry the sender inline.
+const WROTE_LINE = /^[>\s]*(?:on|em|le|am)\b[^\n]{0,160}?<?([a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,})>?[^\n@]{0,40}?(?:wrote|escreveu|a écrit|schrieb)\s*:?\s*$/im;
+const HEADER_WINDOW = 1500;
+const MAX_DEPTH = 10;
+
+function firstMarker(body, from) {
+  let best = null;
+  for (const re of FORWARD_MARKERS) {
+    const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
+    g.lastIndex = from;
+    const m = g.exec(body);
+    if (m && (!best || m.index < best.index)) best = { index: m.index, end: m.index + m[0].length };
+  }
+  return best;
+}
+
+/** The sender named first in text: a From:/De: line or an "On ... wrote:" line. */
+function senderIn(text) {
+  const from = FROM_LINE.exec(text);
+  const wrote = WROTE_LINE.exec(text);
+  const hits = [];
+  if (from) { const e = EMAIL_IN.exec(from[1]); if (e) hits.push({ index: from.index, end: from.index + from[0].length, email: e[1], name: from[1].replace(EMAIL_IN, '').replace(/["*]/g, '').trim() }); }
+  if (wrote) hits.push({ index: wrote.index, end: wrote.index + wrote[0].length, email: wrote[1], name: '' });
+  hits.sort((a, b) => a.index - b.index);
+  return hits[0] || null;
+}
+
 /**
- * The original sender of a mail forwarded by hand: the first "From:"/"De:"
- * line after a forward marker. Auto-forwarding (Gmail filters, server rules)
- * keeps the original From header, so it needs no unwrapping.
+ * The original sender of a mail forwarded by hand. A forward of a forward
+ * (vendor → partner → you → Billarr) is unwrapped to the innermost sender,
+ * so the vendor is matched rather than whoever passed it on. Auto-forwarding
+ * (Gmail filters, server rules) keeps the original From header, so it needs
+ * no unwrapping.
  */
 function unwrapForward({ subject, text }) {
   const body = String(text || '');
-  let start = -1;
-  for (const re of FORWARD_MARKERS) {
-    const m = re.exec(body);
-    if (m && (start < 0 || m.index < start)) start = m.index;
+  const looksForwarded = /^\s*(fwd?|enc|tr)\s*:/i.test(subject || '');
+  let found = null;
+  let pos = 0;
+  let marker = firstMarker(body, 0);
+  // A reply quoting "On ... you wrote:" is not a forward.
+  if (!marker && !looksForwarded) return null;
+  if (!marker && looksForwarded) {
+    // A Fwd: subject without a marker: the first sender line in the body.
+    const hit = senderIn(body);
+    if (!hit) return null;
+    found = hit;
+    pos = hit.end;
+    marker = firstMarker(body, pos);
   }
-  if (start < 0 && !/^\s*(fwd?|enc|tr)\s*:/i.test(subject || '')) return null;
-  const rest = body.slice(Math.max(0, start));
-  const line = FROM_LINE.exec(rest);
-  if (!line) return null;
-  const email = EMAIL_IN.exec(line[1]);
-  if (!email) return null;
-  const name = line[1].replace(EMAIL_IN, '').replace(/["*]/g, '').trim();
-  return { address: email[1].toLowerCase(), name, domain: domainOf(email[1]) };
+  for (let depth = 0; depth < MAX_DEPTH; depth++) {
+    // Each level: a marker followed by its sender, or an "On ... wrote:" line.
+    const window = marker ? body.slice(marker.end, marker.end + HEADER_WINDOW) : null;
+    const afterMarker = window != null ? senderIn(window) : null;
+    const wroteRe = new RegExp(WROTE_LINE.source, WROTE_LINE.flags + 'g');
+    wroteRe.lastIndex = pos;
+    const wrote = wroteRe.exec(body);
+    let next = null;
+    if (afterMarker) next = { email: afterMarker.email, name: afterMarker.name, end: marker.end + afterMarker.end, at: marker.index };
+    if (wrote && (!next || wrote.index < next.at)) next = { email: wrote[1], name: '', end: wrote.index + wrote[0].length, at: wrote.index };
+    if (!next) break;
+    found = next;
+    pos = next.end;
+    marker = firstMarker(body, pos);
+  }
+  if (!found) return null;
+  return { address: found.email.toLowerCase(), name: found.name, domain: domainOf(found.email) };
 }
 
 // ─── Classification ─────────────────────────────────────────────────────────
