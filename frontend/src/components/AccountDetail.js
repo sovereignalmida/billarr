@@ -1,7 +1,10 @@
+import { X, AlertTriangle } from 'lucide-react';
+import { dueState, stateLabel } from '../utils/billState';
+import Money from './Money';
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../utils/apiFetch';
 import { fmt, formatDueDate } from '../utils/dates';
-import { statusLabel, displayStatus, todayISO } from '../utils/ledger';
+import { todayISO } from '../utils/ledger';
 import { PaymentForm, StatementForm, AccountSettingsForm } from './AccountForms';
 import './AccountsView.css';
 
@@ -65,7 +68,7 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
     return (
       <div className="modal-overlay" onClick={onClose}>
         <div className="modal-content account-detail" onClick={(e) => e.stopPropagation()}>
-          <div className="modal-header"><h2>Account</h2><button className="close-btn" onClick={onClose} aria-label="Close">×</button></div>
+          <div className="modal-header"><h2>Account</h2><button className="close-btn" onClick={onClose} aria-label="Close"><X size={16} strokeWidth={1.5} /></button></div>
           <div className="account-detail-body">{error || 'Loading…'}</div>
         </div>
       </div>
@@ -83,39 +86,38 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
             {account.name}
             {account.account_ref && <span className="acct-ref"> ••{account.account_ref}</span>}
           </h2>
-          <button className="close-btn" onClick={onClose} aria-label="Close">×</button>
+          <button className="close-btn" onClick={onClose} aria-label="Close"><X size={16} strokeWidth={1.5} /></button>
         </div>
 
         <div className="account-detail-body">
-          <div className="acct-summary">
+          <dl className="figures acct-figures">
             <div>
-              <div className="acct-summary-label">Balance</div>
-              <div className={`acct-summary-value ${account.balance < 0 ? 'credit' : ''}`}>
-                {account.balance < 0 ? `${fmt(-account.balance)} credit` : fmt(account.balance)}
-              </div>
+              <dt>Balance</dt>
+              <dd>{account.balance < 0 ? <><Money value={-account.balance} /><small>credit</small></> : <Money value={account.balance} />}</dd>
             </div>
             <div>
-              <div className="acct-summary-label">Past due</div>
-              <div className={`acct-summary-value ${account.past_due > 0 ? 'danger' : ''}`}>{fmt(account.past_due)}</div>
+              <dt>Past due</dt>
+              <dd className={account.past_due > 0 ? 'overdue' : ''}><Money value={account.past_due} /></dd>
             </div>
             <div>
-              <div className="acct-summary-label">Next due</div>
-              <div className="acct-summary-value small">{account.next_due_date ? shortDate(account.next_due_date) : '—'}</div>
+              <dt>Next due</dt>
+              <dd>{account.next_due_date ? shortDate(account.next_due_date) : '—'}</dd>
             </div>
             <div>
-              <div className="acct-summary-label">Amount from</div>
-              <div className="acct-summary-value small">
-                {account.billing_mode === 'statement' ? 'Statements' : `Fixed ${account.expected_amount != null ? fmt(account.expected_amount) : ''}`}
-                {account.recurring !== 'none' && <span className="muted"> · {account.recurring}</span>}
-              </div>
+              <dt>Amount from</dt>
+              <dd className="acct-mode">
+                {account.billing_mode === 'statement' ? 'Statements' : <>Fixed {account.expected_amount != null && <Money value={account.expected_amount} />}</>}
+                {account.recurring !== 'none' && <small>{{ weekly: 'weekly', monthly: 'monthly', quarterly: 'quarterly', annually: 'yearly' }[account.recurring] || account.recurring}</small>}
+              </dd>
             </div>
-          </div>
+          </dl>
 
-          {error && <div className="ledger-error">{error}</div>}
+          {error && <div className="notice error">{error}</div>}
 
           {account.at_risk ? (
-            <div className="acct-risk">
-              <span>⚠️ A past-due or disconnection notice arrived for this account.</span>
+            <div className="notice error acct-risk">
+              <AlertTriangle size={15} strokeWidth={1.5} aria-hidden="true" />
+              <span>A past-due or disconnection notice arrived for this account.</span>
               <button className="link-btn" onClick={() => run(() => post(`/api/accounts/${account.id}`, { at_risk: 0 }, 'PUT'))}>
                 Clear
               </button>
@@ -166,21 +168,23 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
 
           <h3 className="acct-history-title">History</h3>
           {timeline.length === 0 ? (
-            <p className="muted">Nothing recorded yet.</p>
+            <p className="acct-note">Nothing recorded yet.</p>
           ) : (
             <ul className="acct-timeline">
               {timeline.map(({ kind, item }) => {
                 if (kind === 'bill') {
-                  const st = displayStatus(item, today);
+                  const st = dueState(item, today);
                   return (
                     <li key={`b${item.id}`} className={`tl-item tl-bill ${item.status}`}>
                       <span className="tl-date">{shortDate(item.due_date)}</span>
                       <span className="tl-main">
-                        Bill due · {fmt(item.amount)}
+                        Bill · <Money value={item.amount} />
                         {item.past_due_amount > 0 && <span className="tl-sub"> includes {fmt(item.past_due_amount)} past due</span>}
                         {item.status === 'partial' && <span className="tl-sub"> · {fmt(item.balance)} left</span>}
                       </span>
-                      <span className={`status-badge ${st}`}>{statusLabel(st)}</span>
+                      <span className={`ledger-state ${st}`}>
+                        {st === 'paid' ? <><span className="tick" aria-hidden="true">✓</span> Paid</> : <><i aria-hidden="true" />{stateLabel(item, today)}</>}
+                      </span>
                     </li>
                   );
                 }
@@ -189,7 +193,7 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
                     <li key={`s${item.id}`} className="tl-item tl-statement">
                       <span className="tl-date">{shortDate(item.statement_date)}</span>
                       <span className="tl-main">
-                        Statement · {fmt(item.total_due)} due {shortDate(item.due_date)}
+                        Statement · <Money value={item.total_due} /> due {shortDate(item.due_date)}
                         <span className="tl-sub">
                           {item.past_due_amount > 0 && ` · ${fmt(item.past_due_amount)} past due`}
                           {item.new_charges != null && ` · ${fmt(item.new_charges)} new`}
@@ -204,7 +208,7 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
                           aria-label={`Delete statement from ${shortDate(item.statement_date)}`}
                           onClick={() => window.confirm('Delete this statement? The bill it created is removed and the previous bill reopens.')
                             && run(() => post(`/api/statements/${item.id}`, null, 'DELETE'))}
-                        >×</button>
+                        ><X size={14} strokeWidth={1.5} /></button>
                       )}
                     </li>
                   );
@@ -213,7 +217,7 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
                   <li key={`p${item.id}`} className="tl-item tl-payment">
                     <span className="tl-date">{shortDate(item.paid_on)}</span>
                     <span className="tl-main">
-                      Payment · {fmt(item.amount)}
+                      Payment · <Money value={item.amount} />
                       <span className="tl-sub">
                         {item.payment_method && ` · ${item.payment_method}`}
                         {item.confirmation && ` · #${item.confirmation}`}
@@ -226,7 +230,7 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
                       title="Delete payment"
                       aria-label={`Delete ${fmt(item.amount)} payment from ${shortDate(item.paid_on)}`}
                       onClick={() => window.confirm('Delete this payment?') && run(() => post(`/api/payments/${item.id}`, null, 'DELETE'))}
-                    >×</button>
+                    ><X size={14} strokeWidth={1.5} /></button>
                   </li>
                 );
               })}
@@ -236,7 +240,7 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
           {senders.length > 0 && (
             <>
               <h3 className="acct-history-title">Email senders</h3>
-              <p className="muted">Mail from these addresses goes to this account in the inbox.</p>
+              <p className="acct-note">Mail from these addresses goes to this account in the inbox.</p>
               <ul className="acct-senders">
                 {senders.map((s) => (
                   <li key={s.id}>
@@ -246,7 +250,7 @@ const AccountDetail = ({ accountId, onClose, onChanged, onAuthError, isAdmin }) 
                       title="Forget this sender"
                       aria-label={`Forget sender ${s.pattern}`}
                       onClick={() => run(() => post(`/api/senders/${s.id}`, null, 'DELETE'))}
-                    >×</button>
+                    ><X size={14} strokeWidth={1.5} /></button>
                   </li>
                 ))}
               </ul>

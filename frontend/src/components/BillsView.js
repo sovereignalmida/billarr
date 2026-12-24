@@ -88,7 +88,7 @@ export default function BillsView({ bills, selectedBill, onBillClick, onNewBill,
           <button className="icon-btn" onClick={() => shift(1)} aria-label="Next month"><ChevronRight {...ICON} /></button>
         </div>
         {!isCurrentMonth && (
-          <button className="btn-ghost-sm" onClick={goToday}>
+          <button className="btn-secondary" onClick={goToday}>
             Today
           </button>
         )}

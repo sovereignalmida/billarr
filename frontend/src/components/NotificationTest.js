@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Check, AlertCircle } from 'lucide-react';
 import { apiFetch } from '../utils/apiFetch';
 import './NotificationTest.css';
 
@@ -11,7 +12,7 @@ const NotificationTest = ({ apiUrl }) => {
     setResult(null);
     try {
       await apiFetch(`${apiUrl}/api/notifications/trigger`, { method: 'POST' });
-      setResult({ success: true, message: 'Notification check triggered! Check your Telegram for updates. (Only sends for bills within their reminder window)' });
+      setResult({ success: true, message: 'Reminder check started. Anything due goes to your Telegram.' });
     } catch (err) {
       setResult({ success: false, message: `Failed: ${err.message}` });
     } finally {
@@ -21,20 +22,22 @@ const NotificationTest = ({ apiUrl }) => {
 
   return (
     <div className="notification-test">
-      <h4>🧪 Test Notifications</h4>
-      <p>Manually trigger the notification checker to test your setup.</p>
+      <h4>Test notifications</h4>
+      <p>Run the reminder check now. It only sends for bills inside their reminder window.</p>
       
-      <button 
-        className="btn-primary" 
+      <button
+        type="button"
+        className="btn-secondary"
         onClick={testNotifications}
         disabled={testing}
       >
-        {testing ? 'Testing...' : 'Test Now'}
+        {testing ? 'Checking…' : 'Send a test'}
       </button>
 
       {result && (
-        <div className={`test-result ${result.success ? 'success' : 'error'}`}>
-          {result.success ? '✅' : '❌'} {result.message}
+        <div className={`notice ${result.success ? 'ok' : 'error'}`} role="status">
+          {result.success ? <Check size={15} strokeWidth={1.5} aria-hidden="true" /> : <AlertCircle size={15} strokeWidth={1.5} aria-hidden="true" />}
+          <span>{result.message}</span>
         </div>
       )}
 

@@ -79,11 +79,11 @@ const Login = ({ mode = 'legacy', onLogin }) => {
       <div className="login-card">
         <Logo height={34} className="login-logo-img" />
         {isSetup ? (
-          <p className="login-subtitle">Create your admin account to get started</p>
+          <p className="login-subtitle">Create the admin account to get started.</p>
         ) : isJwt ? (
-          <p className="login-subtitle">Sign in to your account</p>
+          <p className="login-subtitle">Sign in to your bills.</p>
         ) : (
-          <p className="login-subtitle">Enter your password to continue</p>
+          <p className="login-subtitle">Enter your password to continue.</p>
         )}
 
         <form onSubmit={handleSubmit} className="login-form">
@@ -92,6 +92,7 @@ const Login = ({ mode = 'legacy', onLogin }) => {
               type="text"
               className="login-input"
               placeholder="Your name"
+              aria-label="Your name"
               value={name}
               onChange={e => setName(e.target.value)}
               autoFocus
@@ -104,6 +105,7 @@ const Login = ({ mode = 'legacy', onLogin }) => {
               type="email"
               className="login-input"
               placeholder="Email address"
+              aria-label="Email address"
               value={email}
               onChange={e => setEmail(e.target.value)}
               autoFocus={!isSetup}
@@ -114,7 +116,8 @@ const Login = ({ mode = 'legacy', onLogin }) => {
           <input
             type="password"
             className="login-input"
-            placeholder={isSetup ? 'Choose a password (8+ chars)' : 'Password'}
+            placeholder={isSetup ? 'Choose a password (8+ characters)' : 'Password'}
+              aria-label={isSetup ? 'Choose a password (8+ characters)' : 'Password'}
             value={password}
             onChange={e => setPassword(e.target.value)}
             autoFocus={!isJwt}
@@ -126,18 +129,19 @@ const Login = ({ mode = 'legacy', onLogin }) => {
               type="password"
               className="login-input"
               placeholder="Confirm password"
+              aria-label="Confirm password"
               value={confirm}
               onChange={e => setConfirm(e.target.value)}
               required
             />
           )}
 
-          {error && <p className="login-error">{error}</p>}
+          {error && <p className="login-error" role="alert">{error}</p>}
 
           <button type="submit" className="login-btn" disabled={loading}>
             {loading
-              ? (isSetup ? 'Creating account...' : 'Signing in...')
-              : (isSetup ? 'Create Admin Account' : 'Sign In')}
+              ? (isSetup ? 'Creating account…' : 'Signing in…')
+              : (isSetup ? 'Create admin account' : 'Sign in')}
           </button>
         </form>
       </div>

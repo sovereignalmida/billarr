@@ -92,7 +92,7 @@ const ListView = ({ bills, year, month, todayStr, isCurrentMonth, selectedBill, 
           <option value="vendor:desc">Vendor Z–A</option>
         </select>
         {hasActiveFilter && (
-          <button className="btn-clear-filters" onClick={() => setFilter((f) => ({ ...f, state: '', category: '', paymentMethod: '' }))}>
+          <button className="btn-ghost" onClick={() => setFilter((f) => ({ ...f, state: '', category: '', paymentMethod: '' }))}>
             Clear filters
           </button>
         )}
@@ -120,29 +120,35 @@ const ListView = ({ bills, year, month, todayStr, isCurrentMonth, selectedBill, 
   );
 };
 
-function BillRow({ bill, todayStr, selected, onClick }) {
-  const state = dueState(bill, todayStr);
-  const pastDue = pastDueLeft(bill);
+/** One bill as a ledger row. Also used by Expenses, where projected cycles are estimates. */
+export function BillRow({ bill, todayStr, selected, onClick, amount }) {
+  const state = bill._projected ? 'projected' : dueState(bill, todayStr);
+  // Estimates are only the cycle's own charges: no carried debt, no snooze.
+  const real = !bill._projected;
+  const pastDue = real ? pastDueLeft(bill) : 0;
   const details = [
     bill.category,
     bill.payment_method,
     pastDue > 0.005 ? `includes ${fmt(pastDue)} past due` : null,
-    bill.on_hold ? 'on hold' : null,
-    bill.snoozed_until && bill.snoozed_until >= todayStr ? `snoozed until ${shortDate(bill.snoozed_until)}` : null,
+    real && bill.on_hold ? 'on hold' : null,
+    real && bill.snoozed_until && bill.snoozed_until >= todayStr ? `snoozed until ${shortDate(bill.snoozed_until)}` : null,
   ].filter(Boolean);
 
+  const Tag = onClick ? 'button' : 'div';
   return (
-    <button type="button" className={`ledger-row ${state} ${selected ? 'selected' : ''}`} onClick={onClick}>
+    <Tag type={onClick ? 'button' : undefined} className={`ledger-row ${state} ${selected ? 'selected' : ''} ${onClick ? '' : 'static'}`} onClick={onClick}>
       <span className="ledger-row-date">{shortDate(bill.due_date)}</span>
       <span className="ledger-row-name">
         {bill.vendor}
         {details.length > 0 && <small>{details.join(' · ')}</small>}
       </span>
       <span className={`ledger-state ${state}`}>
-        {state === 'paid' ? <><span className="tick" aria-hidden="true">✓</span> Paid</> : <><i aria-hidden="true" />{stateLabel(bill, todayStr)}</>}
+        {state === 'paid' && <><span className="tick" aria-hidden="true">✓</span> Paid</>}
+        {state === 'projected' && <><i aria-hidden="true" />Estimate</>}
+        {state !== 'paid' && state !== 'projected' && <><i aria-hidden="true" />{stateLabel(bill, todayStr)}</>}
       </span>
-      <span className="ledger-row-amount"><Money value={shownAmount(bill)} /></span>
-    </button>
+      <span className="ledger-row-amount"><Money value={amount ?? shownAmount(bill)} estimate={state === 'projected'} /></span>
+    </Tag>
   );
 }
 

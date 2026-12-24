@@ -1,6 +1,9 @@
 import React, { useState, useMemo } from 'react';
-import { MONTH_NAMES, advanceDate, fmt } from '../utils/dates';
-import { cycleCharges, statusLabel, pastDueLeft, outstandingCharges } from '../utils/ledger';
+import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import { MONTH_NAMES, advanceDate } from '../utils/dates';
+import { cycleCharges, outstandingCharges, todayISO } from '../utils/ledger';
+import Money from './Money';
+import { BillRow } from './ListView';
 
 // Totals use each cycle's own charges, so a balance carried into a later bill
 // isn't counted again in that later month.
@@ -57,7 +60,8 @@ function buildMonthData(bills, targetYear) {
           ...bill,
           amount: cycleCharges(bill),
           cycle_charges: cycleCharges(bill),
-          due_date: date.toISOString().split('T')[0],
+          // Local date parts: toISOString() would shift it a day east of UTC+12.
+          due_date: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`,
           status: 'projected',
           _projected: true,
           id: `proj-${bill.id}-${date.getTime()}`,
@@ -77,23 +81,30 @@ function buildMonthData(bills, targetYear) {
   });
 }
 
-const ExpensesView = ({ bills }) => {
+const ExpensesView = ({ bills, onBillClick, selectedBill }) => {
   const now = new Date();
+  const todayStr = todayISO();
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
-  const [selectedMonth, setSelectedMonth] = useState(null);
+  const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
 
   const monthData = useMemo(
     () => buildMonthData(bills, selectedYear),
     [bills, selectedYear]
   );
 
-  const yearTotal = monthData.reduce((s, m) => s + m.total, 0);
-
-  const toggleMonth = (idx) => {
-    setSelectedMonth(prev => (prev === idx ? null : idx));
-  };
+  const year = monthData.reduce((t, m) => ({
+    total: t.total + m.total,
+    paid: t.paid + m.paid,
+    projected: t.projected + m.projected.reduce((s, b) => s + cycleCharges(b), 0),
+  }), { total: 0, paid: 0, projected: 0 });
+  const maxMonth = Math.max(...monthData.map((m) => m.total), 1);
 
   const currentMonthIdx = now.getFullYear() === selectedYear ? now.getMonth() : -1;
+  const changeYear = (delta) => {
+    const next = selectedYear + delta;
+    setSelectedYear(next);
+    setSelectedMonth(next === now.getFullYear() ? now.getMonth() : 0);
+  };
 
   const exportCSV = () => {
     const rows = monthData.flatMap((m, idx) => [
@@ -116,110 +127,92 @@ const ExpensesView = ({ bills }) => {
     URL.revokeObjectURL(url);
   };
 
+  const sel = monthData[selectedMonth];
+  const selRows = [...sel.actual, ...sel.projected].sort((a, b) => a.due_date.localeCompare(b.due_date));
+
   return (
-    <div className="expenses-container">
-      <div className="expenses-header">
-        <button className="year-nav-btn" onClick={() => { setSelectedYear(y => y - 1); setSelectedMonth(null); }}>
-          ‹
-        </button>
+    <div className="expenses">
+      <header className="page-head">
         <div className="expenses-title">
-          <h2>{selectedYear} Annual Expenses</h2>
-          <span className="expenses-year-total">{fmt(yearTotal)} total</span>
-        </div>
-        <button className="year-nav-btn" onClick={() => { setSelectedYear(y => y + 1); setSelectedMonth(null); }}>
-          ›
-        </button>
-        <button className="btn-export-csv" onClick={exportCSV} title="Export year to CSV">
-          ↓ CSV
-        </button>
-      </div>
-
-      <div className="months-grid">
-        {monthData.map((m, idx) => {
-          const isCurrent  = idx === currentMonthIdx;
-          const isSelected = idx === selectedMonth;
-          const hasProjections = m.projected.length > 0;
-          const billCount  = m.actual.length + m.projected.length;
-          const paidPct    = m.total > 0 ? (m.paid / m.total) * 100 : 0;
-          const pendingPct = m.total > 0 ? (m.pending / m.total) * 100 : 0;
-
-          return (
-            <div
-              key={idx}
-              className={[
-                'month-card',
-                isCurrent  ? 'current'          : '',
-                isSelected ? 'selected'          : '',
-                hasProjections ? 'has-projections' : '',
-                billCount === 0 ? 'empty'        : '',
-              ].filter(Boolean).join(' ')}
-              onClick={() => toggleMonth(idx)}
-            >
-              <div className="month-name">{MONTH_NAMES[idx].slice(0, 3)}</div>
-              <div className="month-total">{billCount > 0 ? fmt(m.total) : '—'}</div>
-              <div className="month-count">
-                {billCount > 0
-                  ? `${billCount} bill${billCount !== 1 ? 's' : ''}${hasProjections ? ' ~' : ''}`
-                  : 'no bills'}
-              </div>
-              {billCount > 0 && (
-                <div className="month-status-bar">
-                  <div className="bar-paid"    style={{ width: `${paidPct}%` }} />
-                  <div className="bar-pending" style={{ width: `${pendingPct}%` }} />
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {selectedMonth !== null && (
-        <div className="drill-down">
-          <div className="drill-down-header">
-            <h3>{MONTH_NAMES[selectedMonth]} {selectedYear}</h3>
-            <div className="drill-down-summary">
-              <span className="ds-total">Total: {fmt(monthData[selectedMonth].total)}</span>
-              <span className="ds-paid">Paid: {fmt(monthData[selectedMonth].paid)}</span>
-              <span className="ds-pending">Due: {fmt(monthData[selectedMonth].pending)}</span>
-            </div>
+          <h1 className="page-title">Expenses</h1>
+          <div className="expenses-year">
+            <button className="icon-btn" onClick={() => changeYear(-1)} aria-label="Previous year"><ChevronLeft size={16} strokeWidth={1.5} /></button>
+            <span>{selectedYear}</span>
+            <button className="icon-btn" onClick={() => changeYear(1)} aria-label="Next year"><ChevronRight size={16} strokeWidth={1.5} /></button>
           </div>
+        </div>
+        <div className="page-actions">
+          <button className="btn-secondary" onClick={exportCSV}>
+            <Download size={14} strokeWidth={1.5} /> Export CSV
+          </button>
+        </div>
+      </header>
 
-          {monthData[selectedMonth].actual.length === 0 && monthData[selectedMonth].projected.length === 0 ? (
-            <p className="drill-empty">No bills this month.</p>
+      <dl className="figures">
+        <div><dt>{selectedYear} total</dt><dd><Money value={year.total} /></dd></div>
+        <div><dt>Paid</dt><dd><Money value={year.paid} /></dd></div>
+        <div><dt>Still due</dt><dd><Money value={year.total - year.paid - year.projected} /></dd></div>
+        {year.projected > 0 && <div><dt>Estimated, not yet billed</dt><dd><Money value={year.projected} estimate /></dd></div>}
+      </dl>
+
+      <div className="expenses-layout">
+        <div className="panel months" role="listbox" aria-label={`Months of ${selectedYear}`}>
+          {monthData.map((m, idx) => {
+            const count = m.actual.length + m.projected.length;
+            const onlyEstimate = m.actual.length === 0 && m.projected.length > 0;
+            return (
+              <button
+                key={idx}
+                type="button"
+                role="option"
+                aria-selected={idx === selectedMonth}
+                className={['month-row', idx === selectedMonth && 'selected', idx === currentMonthIdx && 'current', count === 0 && 'empty']
+                  .filter(Boolean).join(' ')}
+                onClick={() => setSelectedMonth(idx)}
+              >
+                <span className="month-row-name">{MONTH_NAMES[idx].slice(0, 3)}</span>
+                <span className="month-row-bar" aria-hidden="true">
+                  <span className="bar-total" style={{ width: `${(m.total / maxMonth) * 100}%` }} />
+                  <span className="bar-paid" style={{ width: `${(m.paid / maxMonth) * 100}%` }} />
+                </span>
+                <span className="month-row-total">
+                  {count === 0 ? '—' : <Money value={m.total} estimate={onlyEstimate} />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <section className="expenses-month" aria-labelledby="exp-month-title">
+          <div className="expenses-month-head">
+            <h2 id="exp-month-title" className="section-title">{MONTH_NAMES[selectedMonth]} {selectedYear}</h2>
+            {selRows.length > 0 && (
+              <span className="expenses-month-sum">
+                <Money value={sel.paid} /> paid of <Money value={sel.total} estimate={sel.projected.length > 0} />
+              </span>
+            )}
+          </div>
+          {selRows.length === 0 ? (
+            <div className="panel"><p className="empty-state">No bills in {MONTH_NAMES[selectedMonth]}.</p></div>
           ) : (
-            <div className="bill-rows">
-              {[...monthData[selectedMonth].actual, ...monthData[selectedMonth].projected]
-                .sort((a, b) => a.due_date.localeCompare(b.due_date))
-                .map(bill => (
-                  <div key={bill.id} className={`bill-row ${bill._projected ? 'projected' : ''}`}>
-                    <div className="bill-row-vendor">
-                      {bill._projected && <span className="proj-tilde">~</span>}
-                      {bill.vendor}
-                    </div>
-                    <div className="bill-row-meta">
-                      {bill.category && <span className="bill-row-category">{bill.category}</span>}
-                      {bill.recurring && bill.recurring !== 'none' && (
-                        <span className="bill-row-recurring">{bill.recurring}</span>
-                      )}
-                    </div>
-                    <div className="bill-row-amount" title={bill.past_due_amount > 0 ? `Bill total ${fmt(bill.amount)} includes ${fmt(bill.past_due_amount)} carried from earlier` : undefined}>
-                      {fmt(cycleCharges(bill))}
-                    </div>
-                    <div className="bill-row-status">
-                      {bill._projected
-                        ? <span className="status-badge projected">projected</span>
-                        : <span className={`status-badge ${bill.status}`}>{statusLabel(bill.status)}</span>
-                      }
-                      {!bill._projected && pastDueLeft(bill) > 0.005 && (
-                        <span className="pastdue-chip">+{fmt(pastDueLeft(bill))} past due</span>
-                      )}
-                    </div>
-                  </div>
-                ))}
+            <div className="ledger-rows">
+              {selRows.map((bill) => (
+                <BillRow
+                  key={bill.id}
+                  bill={bill}
+                  todayStr={todayStr}
+                  amount={cycleCharges(bill)}
+                  selected={selectedBill?.id === bill.id}
+                  onClick={!bill._projected && onBillClick ? () => onBillClick(bill) : undefined}
+                />
+              ))}
             </div>
           )}
-        </div>
-      )}
+          {sel.projected.length > 0 && (
+            <p className="expenses-note">Estimates (~) are repeating bills that haven't arrived yet.</p>
+          )}
+        </section>
+      </div>
     </div>
   );
 };

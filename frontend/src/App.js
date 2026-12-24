@@ -11,6 +11,9 @@ import Dashboard from './components/Dashboard';
 import AccountsView from './components/AccountsView';
 import AccountDetail from './components/AccountDetail';
 import InboxView from './components/InboxView';
+import Toast from './components/Toast';
+import { X } from 'lucide-react';
+import { fmt } from './utils/dates';
 import { apiFetch, clearAuth } from './utils/apiFetch';
 import './App.css';
 
@@ -23,6 +26,8 @@ function App() {
   const [view, setView] = useState('bills');
   const [openAccountId, setOpenAccountId] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [toast, setToast] = useState(null);
+  const dismissToast = useCallback(() => setToast(null), []);
   const [inboxCount, setInboxCount] = useState(0);
   const [error, setError] = useState(null);
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || 'light');
@@ -163,6 +168,29 @@ function App() {
   const handleNewBill   = ()     => { setEditingBill(null); setShowForm(true); setSelectedBill(null); };
   const handleOpenAccount = (id) => { setSelectedBill(null); setOpenAccountId(id); };
 
+  // "Mark paid" closes the bill and confirms it. Undo removes that payment
+  // (and the next cycle it opened, if untouched) on the server.
+  const handleBillPaid = (bill, amount, result) => {
+    setSelectedBill(null);
+    setToast({
+      key: Date.now(),
+      message: `${bill.vendor} marked paid, ${fmt(amount)}.`,
+      onAction: result?.id ? async () => {
+        setToast(null);
+        try {
+          await apiFetch(`${API_URL}/api/bills/${bill.id}/undo-pay`, {
+            method: 'POST', body: JSON.stringify({ payment_id: result.id, next_bill_id: result.nextBillId ?? null }),
+          });
+          handleLedgerChanged();
+        } catch (err) {
+          if (err.status === 401) handleAuthError();
+          else showError(`Couldn't undo: ${err.message}`);
+        }
+      } : null,
+    });
+  };
+
+
   // Loading auth status
   if (!authStatus) return null;
 
@@ -197,13 +225,13 @@ function App() {
         {error && (
           <div className="error-banner" role="alert">
             <span>{error}</span>
-            <button className="error-banner-close" onClick={() => setError(null)} aria-label="Dismiss">×</button>
+            <button className="close-btn" onClick={() => setError(null)} aria-label="Dismiss"><X size={15} strokeWidth={1.5} /></button>
           </div>
         )}
 
         <main className="app-main">
           {view === 'expenses' ? (
-            <ExpensesView bills={bills} />
+            <ExpensesView bills={bills} onBillClick={handleBillClick} selectedBill={selectedBill} />
           ) : view === 'dashboard' ? (
             <Dashboard onAuthError={handleAuthError} refreshKey={refreshKey} />
           ) : view === 'inbox' ? (
@@ -248,6 +276,7 @@ function App() {
           onEdit={handleEditBill}
           onDelete={handleDeleteBill}
           onChanged={handleLedgerChanged}
+          onPaid={handleBillPaid}
           onOpenAccount={handleOpenAccount}
           onAuthError={handleAuthError}
         />
@@ -261,6 +290,10 @@ function App() {
           onAuthError={handleAuthError}
           isAdmin={isAdmin}
         />
+      )}
+
+      {toast && (
+        <Toast key={toast.key} message={toast.message} actionLabel="Undo" onAction={toast.onAction} onDismiss={dismissToast} />
       )}
 
       {showSettings && (

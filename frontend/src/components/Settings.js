@@ -1,3 +1,4 @@
+import { X, Check, Info, Plus } from 'lucide-react';
 import React, { useState, useEffect, useRef } from 'react';
 import NotificationTest from './NotificationTest';
 import { apiFetch } from '../utils/apiFetch';
@@ -75,7 +76,7 @@ const UsersPanel = ({ apiUrl }) => {
                 <option value="member">Member</option>
                 <option value="admin">Admin</option>
               </select>
-              <button type="button" className="btn-user-delete" onClick={() => handleDelete(u.id, u.name)} title="Remove user">×</button>
+              <button type="button" className="icon-btn danger" onClick={() => handleDelete(u.id, u.name)} title="Remove user" aria-label={`Remove ${u.name}`}><X size={15} strokeWidth={1.5} /></button>
             </div>
           </div>
         ))}
@@ -129,13 +130,13 @@ const UsersPanel = ({ apiUrl }) => {
               Cancel
             </button>
             <button type="button" className="btn-primary" onClick={handleAddUser} disabled={loading}>
-              {loading ? 'Adding...' : 'Add User'}
+              {loading ? 'Adding…' : 'Add user'}
             </button>
           </div>
         </div>
       ) : (
-        <button type="button" className="btn-add-user" onClick={() => setShowAdd(true)}>
-          + Add User
+        <button type="button" className="btn-secondary btn-add-user" onClick={() => setShowAdd(true)}>
+          <Plus size={14} strokeWidth={1.5} /> Add user
         </button>
       )}
     </div>
@@ -265,7 +266,7 @@ const IngestPanel = ({ apiUrl }) => {
       {status && (
         <div className={`import-status import-status-${status.type}`}>
           {status.message}
-          <button type="button" onClick={() => setStatus(null)}>×</button>
+          <button type="button" onClick={() => setStatus(null)} aria-label="Dismiss"><X size={14} strokeWidth={1.5} /></button>
         </div>
       )}
       <div className="form-actions">
@@ -364,7 +365,7 @@ const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
   const handleImportCSV = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    setImportStatus({ type: 'loading', message: 'Importing...' });
+    setImportStatus({ type: 'loading', message: 'Importing…' });
     try {
       const text = await file.text();
       const token = localStorage.getItem(TOKEN_KEY);
@@ -387,17 +388,19 @@ const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
       <div className="modal-content settings-modal" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Settings</h2>
-          <button className="close-btn" onClick={onClose}>×</button>
+          <button className="close-btn" onClick={onClose} aria-label="Close"><X size={16} strokeWidth={1.5} /></button>
         </div>
 
         {/* Tab navigation */}
         {tabs.length > 1 && (
-          <div className="settings-tabs">
+          <div className="tabs settings-tabs" role="tablist">
             {tabs.map(tab => (
               <button
                 key={tab.id}
                 type="button"
-                className={`settings-tab ${activeTab === tab.id ? 'active' : ''}`}
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className={`tab ${activeTab === tab.id ? 'active' : ''}`}
                 onClick={() => setActiveTab(tab.id)}
               >
                 {tab.label}
@@ -412,7 +415,7 @@ const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
           {activeTab === 'notifications' && (
             <form onSubmit={handleSaveNotifications} className="settings-form">
               <div className="form-group">
-                <label>Notification Method</label>
+                <label>Notification method</label>
                 <select name="notification_method" value={settings.notification_method} onChange={handleChange}>
                   <option value="none">None</option>
                   <option value="telegram">Telegram</option>
@@ -422,12 +425,12 @@ const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
               {settings.notification_method === 'telegram' && (
                 <>
                   <div className="form-group">
-                    <label>Telegram Bot Token</label>
-                    <input type="text" name="telegram_bot_token" value={settings.telegram_bot_token || ''} onChange={handleChange} placeholder="Enter your bot token" />
-                    <small>Get a bot token from @BotFather on Telegram</small>
+                    <label>Telegram bot token</label>
+                    <input type="text" name="telegram_bot_token" value={settings.telegram_bot_token || ''} onChange={handleChange} placeholder="123456:ABC…" />
+                    <small>Get a bot token from @BotFather on Telegram.</small>
                   </div>
                   <div className="form-group">
-                    <label>Telegram Chat ID</label>
+                    <label>Telegram chat ID</label>
                     <input type="text" name="telegram_chat_id" value={settings.telegram_chat_id || ''} onChange={handleChange} placeholder="Auto-fills after you message the bot" />
                     <small>Save your bot token, then send /start to your bot — this fills in automatically. (Or paste one manually from @userinfobot.)</small>
                   </div>
@@ -439,19 +442,21 @@ const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
                   <input type="checkbox" name="google_calendar_sync" checked={settings.google_calendar_sync === 1} onChange={handleChange} />
                   <span>Sync with Google Calendar</span>
                 </label>
-                <small>Bills will be added to your calendar as reminders</small>
+                <small>Adds each bill to your calendar as a reminder.</small>
               </div>
 
               {settings.notification_method === 'telegram' && <NotificationTest apiUrl={apiUrl} />}
 
-              <div className="info-box" style={{ marginTop: '1.5rem' }}>
-                <h4>ℹ️ About Notifications</h4>
-                <p>The reminder timing is set individually for each bill. The scheduler runs every 30 minutes.</p>
-                <p style={{ marginTop: '0.5rem' }}><strong>Setup Guides:</strong> See TELEGRAM_SETUP.md and GOOGLE_CALENDAR_SETUP.md.</p>
+              <div className="notice">
+                <Info size={15} strokeWidth={1.5} aria-hidden="true" />
+                <p>
+                  Each bill sets how many days ahead it reminds you, and reminders are checked every 30 minutes.
+                  Setup guides: <code>TELEGRAM_SETUP.md</code> and <code>GOOGLE_CALENDAR_SETUP.md</code>.
+                </p>
               </div>
 
               <div className="form-actions">
-                {saved && <span className="save-indicator">✓ Saved!</span>}
+                {saved && <span className="save-indicator" role="status"><Check size={14} strokeWidth={1.5} aria-hidden="true" /> Saved</span>}
                 {saveError && <span className="save-error">{saveError}</span>}
                 <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
                 <button type="submit" className="btn-primary">Save</button>
@@ -468,22 +473,22 @@ const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
               <div className="data-actions">
                 <div className="data-action-group">
                   <p className="data-action-label">Backup all bills as JSON</p>
-                  <button type="button" className="btn-data-action" onClick={handleBackup}>Download Backup</button>
+                  <button type="button" className="btn-secondary" onClick={handleBackup}>Download backup</button>
                 </div>
                 <div className="data-action-group">
                   <p className="data-action-label">Export all bills to CSV</p>
-                  <button type="button" className="btn-data-action" onClick={handleExportCSV}>Export CSV</button>
+                  <button type="button" className="btn-secondary" onClick={handleExportCSV}>Export CSV</button>
                 </div>
                 <div className="data-action-group">
                   <p className="data-action-label">Import bills from CSV (Billkeep format)</p>
-                  <button type="button" className="btn-data-action" onClick={() => fileInputRef.current?.click()}>Import CSV</button>
+                  <button type="button" className="btn-secondary" onClick={() => fileInputRef.current?.click()}>Import CSV</button>
                   <input ref={fileInputRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={handleImportCSV} />
                 </div>
               </div>
               {importStatus && (
                 <div className={`import-status import-status-${importStatus.type}`}>
                   {importStatus.message}
-                  <button type="button" onClick={() => setImportStatus(null)}>×</button>
+                  <button type="button" onClick={() => setImportStatus(null)} aria-label="Dismiss"><X size={14} strokeWidth={1.5} /></button>
                 </div>
               )}
               <div className="form-actions">
