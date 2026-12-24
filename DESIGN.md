@@ -131,7 +131,7 @@ Read this before making any visual or UI change. Values here are the source of t
 
 ## Logo
 - **Wordmark:** lowercase **billkeep** in Geist Semibold with −0.035em tracking, in `--text`.
-  - The **"ll" are two vertical ledger rules**: the first full ascender height, the second about 74% of it. They read as letters, as ledger columns and as a tiny bar chart.
+  - The **"ll" are two vertical ledger rules**: the first full ascender height, the second 86% of it (at 74% it sat on the x-height and read as a dotless "ı"). They read as letters, as ledger columns and as a tiny bar chart.
   - The **dot of the "i" is `--paid` green**, meaning settled. It is the brand's only color.
   - Ship it as an outlined SVG (no font dependency). It must work in one color, with no badge.
 - **Mark / favicon:** the two rules plus the green dot on an ink rounded square (7/32 radius).

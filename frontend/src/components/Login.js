@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { setAuthToken } from '../utils/apiFetch';
 import { AUTH_KEY, setStored } from '../utils/storageKeys';
+import Logo from './Logo';
 import './Login.css';
 
 /**
@@ -76,7 +77,7 @@ const Login = ({ mode = 'legacy', onLogin }) => {
   return (
     <div className="login-screen">
       <div className="login-card">
-        <img src="/logolong.png" alt="Billkeep" className="login-logo-img" />
+        <Logo height={34} className="login-logo-img" />
         {isSetup ? (
           <p className="login-subtitle">Create your admin account to get started</p>
         ) : isJwt ? (

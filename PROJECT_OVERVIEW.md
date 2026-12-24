@@ -1,6 +1,9 @@
 # Billkeep - Project Overview
 
-![Billkeep Logo](logo.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="logo-dark.svg">
+  <img src="logo.svg" alt="Billkeep" width="320">
+</picture>
 
 **Every bill, on time, on your own server.**
 
@@ -18,7 +21,7 @@ A complete, production-ready bill tracking application with:
 
 ```
 billkeep/
-├── logo.png                    # Main logo
+├── logo.svg / logo-dark.svg    # Wordmark (light / dark)
 ├── backend/                    # Node.js/Express API
 │   ├── server.js               # Routes; wires services together
 │   ├── notificationService.js  # Reminder scheduler

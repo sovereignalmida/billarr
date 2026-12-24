@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { TOKEN_KEY, THEME_KEY, AUTH_KEY, setStored } from './utils/storageKeys';
 import Calendar from './components/Calendar';
+import Logo from './components/Logo';
 import BillForm from './components/BillForm';
 import BillDetails from './components/BillDetails';
 import ListView from './components/ListView';
@@ -183,7 +184,7 @@ function App() {
       <header className="app-header">
         <div className="header-content">
           <div className="app-brand">
-            <img src="/logolong.png" alt="Billkeep" className="app-logo" />
+            <Logo height={26} className="app-logo" />
           </div>
           <div className="header-actions">
             <button className={`view-toggle ${view === 'calendar' ? 'active' : ''}`} onClick={() => setView('calendar')}>
