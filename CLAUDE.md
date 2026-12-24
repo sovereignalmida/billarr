@@ -16,3 +16,9 @@ Read every finding it reports and either fix it or tell the user explicitly why 
 as-is — don't silently drop findings. Both reviews stay in the loop; they catch different things.
 This gate exists because a Codex review is what caught the `requireAdmin` JWT-trust bug fixed in
 v2.2.1 — Claude's own first pass on that code had not flagged it.
+
+## Design System
+Always read DESIGN.md before making any visual or UI decisions.
+All font choices, colors, spacing, and aesthetic direction are defined there.
+Do not deviate without explicit user approval.
+In QA mode, flag any code that doesn't match DESIGN.md.
