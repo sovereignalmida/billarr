@@ -213,6 +213,23 @@
   color: inherit;
 }
 
+@media (max-width: 640px) {
+  /* Phones: keep vendor, cadence and amount; the rest is one tap away. */
+  .ledger .hide-sm {
+    display: none;
+  }
+
+  .ledger td,
+  .ledger th {
+    padding: 0 10px;
+  }
+
+  .ledger th {
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+}
+
 @media (max-width: 900px) {
   .dash-charts {
     grid-template-columns: 1fr;

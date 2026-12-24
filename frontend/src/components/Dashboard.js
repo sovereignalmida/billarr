@@ -158,7 +158,7 @@ const Dashboard = ({ onAuthError, refreshKey }) => {
           <div className="panel table-scroll">
             <table className="ledger">
               <thead>
-                <tr><th>Vendor</th><th>Category</th><th>Repeats</th><th className="num">Amount</th><th className="num">Per month</th></tr>
+                <tr><th>Vendor</th><th className="hide-sm">Category</th><th>Repeats</th><th className="num">Amount</th><th className="num hide-sm">Per month</th></tr>
               </thead>
               <tbody>
                 {subs.map((s) => (
@@ -174,10 +174,10 @@ const Dashboard = ({ onAuthError, refreshKey }) => {
                         </a>
                       )}
                     </td>
-                    <td className="muted">{s.category || '—'}</td>
+                    <td className="muted hide-sm">{s.category || '—'}</td>
                     <td className="muted">{cadenceLabel(s.recurring)}</td>
                     <td className="num"><Money value={s.amount} /></td>
-                    <td className="num">{s.monthly_equivalent != null ? <Money value={s.monthly_equivalent} /> : '—'}</td>
+                    <td className="num hide-sm">{s.monthly_equivalent != null ? <Money value={s.monthly_equivalent} /> : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -207,7 +207,7 @@ const Dashboard = ({ onAuthError, refreshKey }) => {
                       <td className={`num pc-diff ${diff > 0 ? 'up' : 'down'}`}>
                         {diff > 0 ? 'Up ' : 'Down '}<Money value={Math.abs(diff)} />{pct && ` (${pct}%)`}
                       </td>
-                      <td className="num muted">
+                      <td className="num muted hide-sm">
                         {new Date(pc.changed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                       </td>
                     </tr>
