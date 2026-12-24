@@ -330,8 +330,18 @@ test('changes: price changes, statements and payments after `since`, split payme
   assert.equal(items[0].type, 'price', 'newest first');
   assert.match(items[0].at, /Z$/);
 
+  assert.equal((await svc.reports.getChanges(since)).truncated, false);
+
   const later = await svc.reports.getChanges('2026-12-03T00:00:00Z');
   assert.equal(later.items.length, 0);
+
+  // More than one screen of changes: capped, and flagged so the UI says "and more".
+  for (let i = 0; i < 25; i++) {
+    await dbRun(db, `INSERT INTO payments (account_id, amount, paid_on, created_at) VALUES (?, 1, '2026-12-05', '2026-12-05 09:00:00')`, [account.id]);
+  }
+  const many = await svc.reports.getChanges(since);
+  assert.equal(many.truncated, true);
+  assert.ok(many.items.length <= 30);
   await assert.rejects(svc.reports.getChanges('not a date'), /ISO/);
   await assert.rejects(svc.reports.getChanges(undefined), /ISO/);
 });

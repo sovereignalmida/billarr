@@ -6,7 +6,7 @@ import Money from './Money';
 import { MONTH_NAMES } from '../utils/dates';
 import { todayISO } from '../utils/ledger';
 import { monthFigures, summaryParts } from '../utils/billState';
-import { visitSince } from '../utils/lastVisit';
+import { visitSince, commitVisit } from '../utils/lastVisit';
 import { apiFetch } from '../utils/apiFetch';
 import './BillsView.css';
 
@@ -28,14 +28,17 @@ function sinceLabel({ since, firstVisit }) {
 
 // The Bills screen (DESIGN.md: Layout): a top bar, the summary sentence, the
 // figures row, the calendar or list, and what changed since the last visit.
-export default function BillsView({ bills, selectedBill, onBillClick, onNewBill, onOpenInbox, inboxCount, apiUrl, onAuthError, refreshKey }) {
+export default function BillsView({ bills, selectedBill, onBillClick, onNewBill, onOpenInbox, inboxCount, apiUrl, onAuthError, refreshKey, visitUser }) {
   const todayStr = todayISO();
   const [cursor, setCursor] = useState(() => ({ year: +todayStr.slice(0, 4), month: +todayStr.slice(5, 7) - 1 }));
   const [mode, setModeState] = useState(() => {
     try { return localStorage.getItem(MODE_KEY) === 'list' ? 'list' : 'calendar'; } catch { return 'calendar'; }
   });
-  const [visit] = useState(() => visitSince());
+  // visitUser is null until the signed-in user is known; then one `since` per user and session.
+  const visit = useMemo(() => (visitUser ? visitSince(visitUser) : null), [visitUser]);
   const [changes, setChanges] = useState([]);
+  const [truncated, setTruncated] = useState(false);
+  const [listRequest, setListRequest] = useState(null);
 
   const setMode = (m) => {
     setModeState(m);
@@ -43,12 +46,19 @@ export default function BillsView({ bills, selectedBill, onBillClick, onNewBill,
   };
 
   useEffect(() => {
+    if (!visit) return undefined;
     let cancelled = false;
     apiFetch(`${apiUrl}/api/changes?since=${encodeURIComponent(visit.since)}`)
-      .then((r) => { if (!cancelled) setChanges(r.items || []); })
+      .then((r) => {
+        if (cancelled) return;
+        // What happened during this session isn't "since your last visit".
+        setChanges((r.items || []).filter((c) => c.at < visit.sessionStart));
+        setTruncated(!!r.truncated);
+        commitVisit(visitUser, visit);
+      })
       .catch((err) => { if (err.status === 401) onAuthError(); });
     return () => { cancelled = true; };
-  }, [apiUrl, visit.since, refreshKey, onAuthError]);
+  }, [apiUrl, visit, visitUser, refreshKey, onAuthError]);
 
   const { year, month } = cursor;
   const isCurrentMonth = year === +todayStr.slice(0, 4) && month === +todayStr.slice(5, 7) - 1;
@@ -56,6 +66,14 @@ export default function BillsView({ bills, selectedBill, onBillClick, onNewBill,
     const d = new Date(y, m + n, 1);
     return { year: d.getFullYear(), month: d.getMonth() };
   });
+
+  // Summary links open the list showing exactly the bills they name.
+  const goToday = () => setCursor({ year: +todayStr.slice(0, 4), month: +todayStr.slice(5, 7) - 1 });
+  const showList = (state, { toToday = false } = {}) => {
+    if (toToday) goToday();
+    setMode('list');
+    setListRequest({ state, key: Date.now() });
+  };
 
   const figures = useMemo(() => monthFigures(bills, year, month, todayStr), [bills, year, month, todayStr]);
   const priceChange = changes.find((c) => c.type === 'price' && c.new_amount > c.old_amount) || null;
@@ -70,7 +88,7 @@ export default function BillsView({ bills, selectedBill, onBillClick, onNewBill,
           <button className="icon-btn" onClick={() => shift(1)} aria-label="Next month"><ChevronRight {...ICON} /></button>
         </div>
         {!isCurrentMonth && (
-          <button className="btn-ghost-sm" onClick={() => setCursor({ year: +todayStr.slice(0, 4), month: +todayStr.slice(5, 7) - 1 })}>
+          <button className="btn-ghost-sm" onClick={goToday}>
             Today
           </button>
         )}
@@ -84,14 +102,14 @@ export default function BillsView({ bills, selectedBill, onBillClick, onNewBill,
 
       <p className="bills-summary">
         {summary.lead.amount != null && (
-          <button className="summary-link" onClick={() => setMode('list')}><Money value={summary.lead.amount} /></button>
+          <button className="summary-link" onClick={() => showList('')}><Money value={summary.lead.amount} /></button>
         )}
         {summary.lead.text}
         {summary.clauses.length > 0 && ' '}
         {summary.clauses.map((c, i) => (
           <React.Fragment key={c.kind}>
             {c.kind === 'overdue' || c.kind === 'due-soon'
-              ? <button className={`summary-link ${c.kind}`} onClick={() => setMode('list')}>{c.text}</button>
+              ? <button className={`summary-link ${c.kind}`} onClick={() => showList(c.kind, { toToday: true })}>{c.text}</button>
               : <span className={c.kind}>{c.text}</span>}
             {i < summary.clauses.length - 1 ? '; ' : '.'}
           </React.Fragment>
@@ -130,12 +148,13 @@ export default function BillsView({ bills, selectedBill, onBillClick, onNewBill,
           isCurrentMonth={isCurrentMonth}
           selectedBill={selectedBill}
           onBillClick={onBillClick}
+          request={listRequest}
         />
       )}
 
       {(changes.length > 0 || inboxCount > 0) && (
         <section className="changes" aria-labelledby="changes-title">
-          <h2 id="changes-title">Changed since your last visit <span>{sinceLabel(visit)}</span></h2>
+          <h2 id="changes-title">Changed since your last visit {visit && <span>{sinceLabel(visit)}</span>}</h2>
           <ul>
             {inboxCount > 0 && (
               <li>
@@ -147,7 +166,9 @@ export default function BillsView({ bills, selectedBill, onBillClick, onNewBill,
             )}
             {changes.slice(0, MAX_CHANGES).map((c) => <ChangeRow key={c.id} change={c} />)}
           </ul>
-          {changes.length > MAX_CHANGES && <p className="changes-more">and {changes.length - MAX_CHANGES} more</p>}
+          {(changes.length > MAX_CHANGES || truncated) && (
+            <p className="changes-more">{truncated ? 'and more' : `and ${changes.length - MAX_CHANGES} more`}</p>
+          )}
         </section>
       )}
     </div>

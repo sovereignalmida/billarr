@@ -70,7 +70,8 @@ export function monthFigures(bills, year, month, todayStr) {
     total: round(total),
     stillDue: round(stillDue),
     paid: round(total - stillDue),
-    billCount: monthBills.filter((b) => b.status !== 'rolled_over').length,
+    // Every cycle due this month, rolled-over ones included: they still count in the totals.
+    billCount: monthBills.length,
     overdueCount: overdue.length,
     overdueAmount: round(overdue.reduce((s, b) => s + balanceOf(b), 0)),
     dueSoonCount: dueSoon.length,
@@ -107,7 +108,7 @@ export function summaryParts(figures, { year, month, todayStr, priceChange = nul
   if (rel === 0 && figures.dueSoonCount > 0) {
     clauses.push({ kind: 'due-soon', text: `${countWord(figures.dueSoonCount, { lower: clauses.length > 0 })} due this week` });
   }
-  if (priceChange) {
+  if (priceChange && rel === 0) {
     const diff = Math.round((priceChange.new_amount - priceChange.old_amount) * 100) / 100;
     if (Math.abs(diff) >= 0.01) {
       clauses.push({

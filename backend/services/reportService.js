@@ -233,7 +233,7 @@ class ReportService {
         this.db,
         `SELECT h.id, h.bill_id, b.vendor, h.old_amount, h.new_amount, h.changed_at AS at
          FROM bill_amount_history h JOIN bills b ON b.id = h.bill_id
-         WHERE h.changed_at > ? ORDER BY h.changed_at DESC LIMIT 20`,
+         WHERE h.changed_at > ? ORDER BY h.changed_at DESC LIMIT 21`,
         [ts]
       ),
       dbAll(
@@ -241,7 +241,7 @@ class ReportService {
         `SELECT s.id, s.account_id, a.name AS vendor, s.total_due, s.due_date, s.source,
                 s.inbound_message_id IS NOT NULL AS from_email, s.created_at AS at
          FROM statements s JOIN accounts a ON a.id = s.account_id
-         WHERE s.created_at > ? ORDER BY s.created_at DESC LIMIT 20`,
+         WHERE s.created_at > ? ORDER BY s.created_at DESC LIMIT 21`,
         [ts]
       ),
       // A split payment is one payment: group its rows under the root.
@@ -251,12 +251,15 @@ class ReportService {
                 MIN(p.paid_on) AS paid_on, MAX(p.inbound_message_id IS NOT NULL) AS from_email,
                 MIN(p.created_at) AS at
          FROM payments p JOIN accounts a ON a.id = p.account_id
+         WHERE COALESCE(p.split_of, p.id) IN (SELECT id FROM payments WHERE split_of IS NULL AND created_at > ?)
          GROUP BY COALESCE(p.split_of, p.id)
-         HAVING MIN(p.created_at) > ?
-         ORDER BY at DESC LIMIT 20`,
+         ORDER BY at DESC LIMIT 21`,
         [ts]
       ),
     ]);
+    // Each part asks for one row more than it keeps, to know whether it was cut short.
+    const truncated = [prices, statements, payments].some((rows) => rows.length > 20);
+    [prices, statements, payments].forEach((rows) => rows.splice(20));
     const iso = (at) => `${String(at).replace(' ', 'T')}Z`;
     const items = [
       ...prices.map((r) => ({ type: 'price', id: `price-${r.id}`, bill_id: r.bill_id, vendor: r.vendor,
@@ -267,7 +270,7 @@ class ReportService {
         amount: Math.round(r.amount * 100) / 100, paid_on: r.paid_on, from_email: !!r.from_email, at: iso(r.at) })),
     ];
     items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-    return { since: iso(ts), items: items.slice(0, 30) };
+    return { since: iso(ts), items: items.slice(0, 30), truncated: truncated || items.length > 30 };
   }
 }
 

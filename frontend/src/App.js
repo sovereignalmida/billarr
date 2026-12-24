@@ -113,6 +113,7 @@ function App() {
         .then(user => setCurrentUser(user))
         .catch(err => { if (err.status === 401) handleAuthError(); });
     };
+    refreshCurrentUser(); // know who is signed in after a reload, not 60s later
     const interval = setInterval(refreshCurrentUser, 60000);
     return () => clearInterval(interval);
   }, [authStatus, needsLogin, API_URL, handleAuthError]);
@@ -225,6 +226,7 @@ function App() {
               apiUrl={API_URL}
               onAuthError={handleAuthError}
               refreshKey={refreshKey}
+              visitUser={authStatus.mode === 'jwt' ? (currentUser ? `user-${currentUser.id}` : null) : 'default'}
             />
           )}
         </main>

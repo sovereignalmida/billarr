@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MONTH_NAMES, fmt } from '../utils/dates';
 import { pastDueLeft } from '../utils/ledger';
 import { dueState, stateLabel, shownAmount } from '../utils/billState';
@@ -16,8 +16,13 @@ const monthPrefix = (y, m) => `${y}-${String(m + 1).padStart(2, '0')}`;
  * anything due within 7 days), Later in the month, Paid. Other months:
  * Open and Paid.
  */
-const ListView = ({ bills, year, month, todayStr, isCurrentMonth, selectedBill, onBillClick }) => {
-  const [filter, setFilter] = useState(INITIAL_FILTER);
+const ListView = ({ bills, year, month, todayStr, isCurrentMonth, selectedBill, onBillClick, request }) => {
+  const [filter, setFilter] = useState(() => (request ? { ...INITIAL_FILTER, state: request.state } : INITIAL_FILTER));
+
+  // A summary link asked for a status: show it, and drop filters that could hide it.
+  useEffect(() => {
+    if (request) setFilter((f) => ({ ...INITIAL_FILTER, sortBy: f.sortBy, sortDir: f.sortDir, state: request.state }));
+  }, [request]);
   const setField = (field, value) => setFilter((f) => ({ ...f, [field]: value }));
   const hasActiveFilter = filter.state || filter.category || filter.paymentMethod;
 

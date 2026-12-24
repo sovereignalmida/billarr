@@ -1,5 +1,5 @@
 import { dueState, stateLabel, monthFigures, summaryParts, countWord } from './billState';
-import { visitSince, LAST_VISIT_KEY, VISIT_SINCE_KEY } from './lastVisit';
+import { visitSince, commitVisit } from './lastVisit';
 
 const TODAY = '2026-12-24';
 const bill = (o) => ({ id: Math.random(), vendor: 'X', amount: 10, due_date: TODAY, status: 'pending', ...o });
@@ -56,15 +56,21 @@ test('summary sentence: current, past, future and all-paid months', () => {
   expect(countWord(12)).toBe('12');
 });
 
-test('last visit: one `since` per session, then the stored visit moves to now', () => {
+test('last visit: one `since` per user and session, stored only once committed', () => {
   localStorage.clear(); sessionStorage.clear();
-  const first = visitSince(new Date('2026-12-24T10:00:00Z'));
-  expect(first.firstVisit).toBe(true);
-  expect(first.since).toBe('2026-12-17T10:00:00.000Z');
-  expect(localStorage.getItem(LAST_VISIT_KEY)).toBe('2026-12-24T10:00:00.000Z');
+  const first = visitSince('user-1', new Date('2026-12-24T10:00:00Z'));
+  expect(first).toEqual({ since: '2026-12-17T10:00:00.000Z', firstVisit: true, sessionStart: '2026-12-24T10:00:00.000Z' });
+  // Not committed (the changes never loaded): the next session still starts from a week ago.
+  sessionStorage.clear();
+  expect(visitSince('user-1', new Date('2026-12-24T10:30:00Z')).firstVisit).toBe(true);
+  const visit = visitSince('user-1', new Date('2026-12-24T10:30:00Z'));
+  commitVisit('user-1', visit);
   // Same session: unchanged even though the stored visit moved.
-  expect(visitSince(new Date('2026-12-24T11:00:00Z'))).toEqual(first);
-  // Next session: since = the previous visit.
-  sessionStorage.removeItem(VISIT_SINCE_KEY);
-  expect(visitSince(new Date('2026-12-26T09:00:00Z'))).toEqual({ since: '2026-12-24T10:00:00.000Z', firstVisit: false });
+  expect(visitSince('user-1', new Date('2026-12-24T11:00:00Z'))).toEqual(visit);
+  // Another user on this browser has their own last visit.
+  expect(visitSince('user-2', new Date('2026-12-24T11:00:00Z')).firstVisit).toBe(true);
+  // Next session: since = the committed visit.
+  sessionStorage.clear();
+  expect(visitSince('user-1', new Date('2026-12-26T09:00:00Z')))
+    .toEqual({ since: '2026-12-24T10:30:00.000Z', firstVisit: false, sessionStart: '2026-12-26T09:00:00.000Z' });
 });
