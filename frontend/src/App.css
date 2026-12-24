@@ -115,6 +115,13 @@
   transition: background-color var(--duration-short) ease, border-color var(--duration-short) ease, color var(--duration-short) ease;
 }
 
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
 body {
   font-family: var(--font-sans);
   background: var(--color-bg);
