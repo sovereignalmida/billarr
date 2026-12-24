@@ -235,3 +235,12 @@
     text-align: left;
   }
 }
+
+@media (max-width: 640px) {
+  .changes .summary-link {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    text-align: left;
+  }
+}
