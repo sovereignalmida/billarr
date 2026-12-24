@@ -31,8 +31,13 @@ function sinceLabel({ since, firstVisit }) {
 export default function BillsView({ bills, selectedBill, onBillClick, onNewBill, onOpenInbox, inboxCount, apiUrl, onAuthError, refreshKey, visitUser }) {
   const todayStr = todayISO();
   const [cursor, setCursor] = useState(() => ({ year: +todayStr.slice(0, 4), month: +todayStr.slice(5, 7) - 1 }));
+  // A choice the user made wins. Otherwise phones open on the list (an agenda:
+  // the month grid is too small to read there) and wider screens on the grid.
   const [mode, setModeState] = useState(() => {
-    try { return localStorage.getItem(MODE_KEY) === 'list' ? 'list' : 'calendar'; } catch { return 'calendar'; }
+    let saved = null;
+    try { saved = localStorage.getItem(MODE_KEY); } catch { /* storage blocked */ }
+    if (saved === 'list' || saved === 'calendar') return saved;
+    return window.matchMedia?.('(max-width: 640px)').matches ? 'list' : 'calendar';
   });
   // visitUser is null until the signed-in user is known; then one `since` per user and session.
   const visit = useMemo(() => (visitUser ? visitSince(visitUser) : null), [visitUser]);
