@@ -25,15 +25,14 @@
 }
 
 .login-logo-img {
-  height: 2.25rem;
-  width: auto;
-  object-fit: contain;
-  margin-bottom: 1.25rem;
+  display: block;
+  color: var(--color-text);
+  margin: 0 auto 1.25rem;
 }
 
 .login-title {
   font-size: 1.5rem;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
   margin: 0 0 0.25rem;
 }
@@ -66,7 +65,7 @@
 .login-input:focus {
   outline: none;
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(8, 145, 178, 0.15);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
 
 .login-error {

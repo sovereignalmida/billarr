@@ -41,18 +41,15 @@
 
 .vendor-name {
   font-size: 1.5rem;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
   margin-bottom: 0.5rem;
 }
 
 .amount-display {
   font-size: 3rem;
-  font-weight: 800;
-  background: linear-gradient(135deg, var(--color-primary), #7c3aed);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  font-weight: 600;
+  color: var(--color-text);
 }
 
 .status-banner {
@@ -81,9 +78,8 @@
 }
 
 .status-text {
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.875rem;
-  letter-spacing: 0.05em;
 }
 
 .status-banner.pending .status-text {
@@ -105,7 +101,7 @@
 
 .overdue-text {
   color: var(--color-danger);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .detail-grid {
@@ -127,8 +123,6 @@
 .detail-item label {
   font-size: 0.75rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--color-text-muted);
 }
 

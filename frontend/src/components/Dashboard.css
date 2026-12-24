@@ -30,9 +30,7 @@
 
 .dash-section-title {
   font-size: 1rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-weight: 600;
   color: var(--color-text-muted);
 }
 
@@ -61,15 +59,13 @@
 
 .sc-label {
   font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-weight: 600;
   color: var(--color-text-muted);
 }
 
 .sc-value {
   font-size: 1.75rem;
-  font-weight: 800;
+  font-weight: 600;
   color: var(--color-text);
   line-height: 1.1;
 }
@@ -140,8 +136,7 @@
 
 .monthly-bar-label {
   font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
+  font-weight: 600;
   color: var(--color-text-muted);
 }
 
@@ -217,7 +212,7 @@
 
 .cat-bar-amount {
   font-size: 0.875rem;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
   text-align: right;
 }
@@ -225,7 +220,7 @@
 /* ── Subscriptions table ── */
 .subs-total-equiv {
   font-size: 0.875rem;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-primary);
 }
 
@@ -242,9 +237,7 @@
   gap: 1rem;
   padding: 0.75rem 1.5rem;
   font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-weight: 600;
   color: var(--color-text-muted);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-bg);
@@ -282,7 +275,7 @@
 .cancel-link:hover { opacity: 1; color: var(--color-primary); }
 
 .subs-amount {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
   white-space: nowrap;
 }
@@ -326,8 +319,7 @@
 
 .badge-autorenew {
   font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
+  font-weight: 600;
   padding: 0.15rem 0.5rem;
   border-radius: 100px;
 }
@@ -379,12 +371,12 @@
 .pc-arrow { font-size: 0.75rem; }
 
 .pc-new {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
 }
 
 .pc-diff {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .pc-diff.up   { color: var(--color-danger); }

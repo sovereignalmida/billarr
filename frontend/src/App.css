@@ -1,72 +1,103 @@
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
-
+/* Design tokens: see DESIGN.md ("Quiet ledger"). Components use these
+   variables; never hard-code colors. The --color-* names are kept from the
+   old theme so every component picks up the new values. */
 :root {
-  --color-bg: #f6f8fa;
-  --color-surface: #ffffff;
-  --color-primary: #0891b2;
-  --color-primary-hover: #0e7490;
-  --color-secondary: #636c76;
-  --color-text: #1f2328;
-  --color-text-muted: #636c76;
-  --color-border: #d0d7de;
-  --color-danger: #cf222e;
-  --color-success: #1a7f37;
-  --color-warning: #9a6700;
+  --font-sans: 'Geist Variable', 'Geist', ui-sans-serif, sans-serif;
+  --font-serif: 'Instrument Serif', Georgia, serif;
+  --font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, monospace;
 
-  /* Status badge colors */
-  --color-pending-bg: #fff8c5;
-  --color-pending-border: #d4a72c;
-  --color-pending-text: #7d4e00;
-  --color-paid-bg: #dafbe1;
-  --color-paid-border: #2da44e;
-  --color-paid-text: #116329;
-  --color-overdue-bg: #ffebe9;
-  --color-overdue-border: #ff8182;
-  --color-overdue-text: #82071e;
-  --color-info-bg: #ddf4ff;
-  --color-info-border: #54aeff;
+  --color-bg: #F6F5F1;          /* paper */
+  --color-surface: #FFFFFF;
+  --color-raised: #FBFAF7;      /* past days, secondary panels */
+  --color-text: #1D1F1C;        /* ink */
+  --color-text-muted: #67695F;
+  --color-faint: #9A9B92;
+  --color-border: #E3E1DA;      /* hairline rules */
+  --color-header-bg: rgba(246, 245, 241, 0.88);
 
-  --shadow-sm: 0 1px 2px 0 rgba(31, 35, 40, 0.06);
-  --shadow-md: 0 4px 6px -1px rgba(31, 35, 40, 0.1), 0 2px 4px -1px rgba(31, 35, 40, 0.06);
-  --shadow-lg: 0 10px 15px -3px rgba(31, 35, 40, 0.1), 0 4px 6px -2px rgba(31, 35, 40, 0.05);
-  --shadow-xl: 0 20px 25px -5px rgba(31, 35, 40, 0.12), 0 10px 10px -5px rgba(31, 35, 40, 0.06);
+  --color-primary: #3B4BA8;     /* ink indigo: actions, links, focus; never a status */
+  --color-primary-hover: #2F3D8C;
+  --color-on-primary: #FFFFFF;
+  --color-focus-ring: rgba(59, 75, 168, 0.18);
+  --color-secondary: #67695F;
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --color-danger: #B3362E;
+  --color-danger-hover: #962B24;
+  --color-success: #2F7A55;
+  --color-warning: #9A5B0A;
+
+  /* Bill states. Paid is quiet: muted text plus a green tick, no fill. */
+  --color-pending-bg: #FBEFD9;      /* due soon */
+  --color-pending-border: #E2C391;
+  --color-pending-text: #9A5B0A;
+  --color-paid-bg: transparent;
+  --color-paid-border: #E3E1DA;
+  --color-paid-text: #67695F;
+  --color-paid-mark: #2F7A55;       /* the tick and the logo dot */
+  --color-overdue-bg: #F8E3DF;
+  --color-overdue-border: #E6ADA6;
+  --color-overdue-text: #B3362E;
+  --color-projected: #6B6F7A;       /* estimates: dashed, no fill */
+  --color-info-bg: #EEF0F8;
+  --color-info-border: #C9CEEA;
+  --color-overlay: rgba(29, 31, 28, 0.36);
+
+  /* Shadows only for floating layers (menus, popovers, dialogs). */
+  --shadow-sm: none;
+  --shadow-md: 0 2px 8px rgba(29, 31, 28, 0.06);
+  --shadow-lg: 0 8px 24px rgba(29, 31, 28, 0.10);
+  --shadow-xl: 0 16px 40px rgba(29, 31, 28, 0.14);
+
+  --radius-chip: 5px;
+  --radius-sm: 6px;   /* controls */
+  --radius-md: 10px;  /* panels, lists, dialogs */
+  --radius-lg: 10px;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-short: 140ms;
 }
 
-/* Dark Mode Theme — neutral near-black, no blue cast */
 [data-theme="dark"] {
-  --color-bg: #0d1117;
-  --color-surface: #161b22;
-  --color-primary: #26d4e8;
-  --color-primary-hover: #06b6d4;
-  --color-secondary: #8b949e;
-  --color-text: #e6edf3;
-  --color-text-muted: #8b949e;
-  --color-border: #30363d;
-  --color-danger: #f85149;
-  --color-success: #3fb950;
-  --color-warning: #d29922;
+  --color-bg: #151614;          /* charcoal */
+  --color-surface: #1C1D1B;
+  --color-raised: #242522;
+  --color-text: #ECEBE6;
+  --color-text-muted: #9C9B93;
+  --color-faint: #6A6B64;
+  --color-border: #2E2F2B;
+  --color-header-bg: rgba(21, 22, 20, 0.88);
 
-  /* Status badge colors — readable on dark, not over-saturated */
-  --color-pending-bg: #2d2208;
-  --color-pending-border: #9e6a03;
-  --color-pending-text: #e3b341;
-  --color-paid-bg: #0d1f17;
-  --color-paid-border: #238636;
-  --color-paid-text: #3fb950;
-  --color-overdue-bg: #1f0d0d;
-  --color-overdue-border: #b91c1c;
-  --color-overdue-text: #f85149;
-  --color-info-bg: #0d1526;
-  --color-info-border: #1f6feb;
+  --color-primary: #8E9BF0;
+  --color-primary-hover: #A9B3F4;
+  --color-on-primary: #151614;
+  --color-focus-ring: rgba(142, 155, 240, 0.22);
+  --color-secondary: #9C9B93;
 
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.5);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.6), 0 2px 4px -1px rgba(0, 0, 0, 0.5);
-  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.7), 0 4px 6px -2px rgba(0, 0, 0, 0.6);
-  --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.8), 0 10px 10px -5px rgba(0, 0, 0, 0.7);
+  --color-danger: #F07E72;
+  --color-danger-hover: #F49A90;
+  --color-success: #6CC495;
+  --color-warning: #E3AE55;
+
+  --color-pending-bg: #2C2416;
+  --color-pending-border: #5A4423;
+  --color-pending-text: #E3AE55;
+  --color-paid-bg: transparent;
+  --color-paid-border: #2E2F2B;
+  --color-paid-text: #9C9B93;
+  --color-paid-mark: #6CC495;
+  --color-overdue-bg: #2E1A18;
+  --color-overdue-border: #5C2C27;
+  --color-overdue-text: #F07E72;
+  --color-projected: #8A8D96;
+  --color-info-bg: #20223A;
+  --color-info-border: #34386A;
+  --color-overlay: rgba(0, 0, 0, 0.55);
+
+  /* Dark mode: rules do the work; floating layers get a soft shadow. */
+  --shadow-sm: none;
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-xl: 0 16px 40px rgba(0, 0, 0, 0.55);
 }
 
 * {
@@ -79,11 +110,11 @@
 *,
 *::before,
 *::after {
-  transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease;
+  transition: background-color var(--duration-short) ease, border-color var(--duration-short) ease, color var(--duration-short) ease;
 }
 
 body {
-  font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-sans);
   background: var(--color-bg);
   color: var(--color-text);
   -webkit-font-smoothing: antialiased;
@@ -102,13 +133,9 @@ body {
   z-index: 100;
   padding: 0.875rem 2rem;
   border-bottom: 1px solid var(--color-border);
-  background: rgba(246, 248, 250, 0.85);
+  background: var(--color-header-bg);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-}
-
-[data-theme="dark"] .app-header {
-  background: rgba(13, 17, 23, 0.85);
 }
 
 .header-content {
@@ -126,17 +153,13 @@ body {
 }
 
 .app-logo {
-  height: 2.75rem;
-  width: auto;
-  object-fit: contain;
+  display: block;
+  color: var(--color-text);
 }
 
 .title-icon {
   font-size: 2rem;
-  background: linear-gradient(135deg, var(--color-primary), #7c3aed);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: var(--color-text);
 }
 
 .header-actions {
@@ -150,7 +173,7 @@ body {
   border: 1px solid var(--color-border);
   background: transparent;
   border-radius: var(--radius-sm);
-  font-family: 'Manrope', sans-serif;
+  font-family: var(--font-sans);
   font-weight: 500;
   font-size: 0.875rem;
   color: var(--color-text-muted);
@@ -175,7 +198,7 @@ body {
   color: white;
   border: none;
   border-radius: var(--radius-sm);
-  font-family: 'Manrope', sans-serif;
+  font-family: var(--font-sans);
   font-weight: 600;
   font-size: 0.875rem;
   cursor: pointer;
@@ -195,7 +218,7 @@ body {
   color: var(--color-text);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  font-family: 'Manrope', sans-serif;
+  font-family: var(--font-sans);
   font-weight: 500;
   font-size: 0.875rem;
   cursor: pointer;
@@ -224,9 +247,7 @@ body {
 
 .user-role-badge {
   font-size: 0.625rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-weight: 600;
   color: var(--color-primary);
   background: var(--color-info-bg);
   border: 1px solid var(--color-info-border);
@@ -293,7 +314,7 @@ body {
   color: white;
   border: none;
   border-radius: var(--radius-sm);
-  font-family: 'Manrope', sans-serif;
+  font-family: var(--font-sans);
   font-weight: 600;
   font-size: 0.875rem;
   cursor: pointer;
@@ -301,7 +322,7 @@ body {
 }
 
 .btn-danger:hover {
-  background: #b91c1c;
+  background: var(--color-danger-hover);
 }
 
 .app-main {
@@ -329,7 +350,7 @@ body {
   border-radius: var(--radius-sm);
   background: var(--color-surface);
   color: var(--color-text);
-  font-family: 'Manrope', sans-serif;
+  font-family: var(--font-sans);
   font-size: 0.875rem;
   cursor: pointer;
 }
@@ -340,7 +361,7 @@ body {
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-muted);
-  font-family: 'Manrope', sans-serif;
+  font-family: var(--font-sans);
   font-size: 0.875rem;
   cursor: pointer;
   transition: all 0.2s ease;
@@ -384,7 +405,7 @@ body {
 
 .bill-card.selected {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
 
 .bill-card-header {
@@ -405,8 +426,6 @@ body {
   border-radius: 100px;
   font-size: 0.75rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.025em;
 }
 
 .status-badge.pending {
@@ -441,7 +460,7 @@ body {
 
 .bill-card-body .amount {
   font-size: 1.875rem;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
   margin-bottom: 0.5rem;
 }
@@ -468,7 +487,7 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(15, 23, 42, 0.5);
+  background: var(--color-overlay);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -519,7 +538,7 @@ body {
 
 .modal-header h2 {
   font-size: 1.25rem;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
 }
 
@@ -609,9 +628,9 @@ body {
   padding: 0 0.35rem;
   border-radius: 999px;
   background: var(--color-danger);
-  color: #fff;
+  color: var(--color-on-primary);
   font-size: 0.72rem;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.2rem;
   text-align: center;
 }

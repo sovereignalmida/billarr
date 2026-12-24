@@ -17,7 +17,7 @@
 
 .calendar-title {
   font-size: 1.25rem;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
 }
 
@@ -58,8 +58,6 @@
   font-weight: 600;
   font-size: 0.875rem;
   color: var(--color-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .calendar-day {
@@ -139,10 +137,6 @@
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
-}
-
-[data-theme="dark"] .bill-indicator {
-  background: #1c2433;
 }
 
 .bill-indicator:hover {
