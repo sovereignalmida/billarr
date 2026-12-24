@@ -82,7 +82,7 @@ class ImapIngest {
   /**
    * Save settings. A non-empty `imap_password` replaces the stored one;
    * `clear_password: true` removes it. Enabling needs a host, user, password
-   * and BILLARR_SECRET_KEY.
+   * and BILLKEEP_SECRET_KEY.
    */
   async saveSettings(data) {
     const errors = this.validate(data);
@@ -102,11 +102,11 @@ class ImapIngest {
     };
     if (data.clear_password) next.imap_password_enc = null;
     if (data.imap_password) {
-      if (!secretKeyConfigured()) throw new HttpError(400, 'Set BILLARR_SECRET_KEY (16+ characters) before saving a mailbox password');
+      if (!secretKeyConfigured()) throw new HttpError(400, 'Set BILLKEEP_SECRET_KEY (16+ characters) before saving a mailbox password');
       next.imap_password_enc = encryptSecret(data.imap_password);
     }
     if (next.enabled) {
-      if (!secretKeyConfigured()) throw new HttpError(400, 'Email ingest needs BILLARR_SECRET_KEY (16+ characters) in the backend environment');
+      if (!secretKeyConfigured()) throw new HttpError(400, 'Email ingest needs BILLKEEP_SECRET_KEY (16+ characters) in the backend environment');
       if (!next.imap_host || !next.imap_user || !next.imap_password_enc) {
         throw new HttpError(400, 'Enter the mailbox host, user and password before enabling ingest');
       }

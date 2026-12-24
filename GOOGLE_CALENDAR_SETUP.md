@@ -1,10 +1,10 @@
 # 📅 Google Calendar Integration Setup Guide
 
-This guide will walk you through setting up Google Calendar sync for Billarr.
+This guide will walk you through setting up Google Calendar sync for Billkeep.
 
 ## Overview
 
-When enabled, Billarr will automatically:
+When enabled, Billkeep will automatically:
 - Create calendar events for each bill on its due date
 - Set reminders based on your reminder_days setting
 - Update events when you edit bills
@@ -21,7 +21,7 @@ There are two ways to set up Google Calendar integration:
 
 1. **Create a Google Cloud Project**
    - Go to https://console.cloud.google.com
-   - Create a new project (e.g., "Billarr")
+   - Create a new project (e.g., "Billkeep")
 
 2. **Enable Google Calendar API**
    - In your project, go to "APIs & Services" > "Library"
@@ -31,7 +31,7 @@ There are two ways to set up Google Calendar integration:
 3. **Create Service Account**
    - Go to "APIs & Services" > "Credentials"
    - Click "Create Credentials" > "Service Account"
-   - Give it a name (e.g., "billarr-service")
+   - Give it a name (e.g., "billkeep-service")
    - Click "Create and Continue"
    - Skip optional steps, click "Done"
 
@@ -54,7 +54,7 @@ There are two ways to set up Google Calendar integration:
    - In the left sidebar, click on your calendar name
    - Scroll to "Share with specific people"
    - Click "Add people"
-   - Paste the service account email (found in the JSON file, looks like: `billarr-service@project-id.iam.gserviceaccount.com`)
+   - Paste the service account email (found in the JSON file, looks like: `billkeep-service@project-id.iam.gserviceaccount.com`)
    - Set permission to "Make changes to events"
    - Click "Send"
 
@@ -64,7 +64,7 @@ There are two ways to set up Google Calendar integration:
    ```
 
 8. **Enable in Settings**
-   - Open Billarr
+   - Open Billkeep
    - Go to Settings
    - Check "Sync with Google Calendar"
    - Save
@@ -85,11 +85,11 @@ There are two ways to set up Google Calendar integration:
    - Click "Create Credentials" > "OAuth client ID"
    - If prompted, configure the OAuth consent screen:
      - User type: External
-     - App name: "Billarr"
+     - App name: "Billkeep"
      - Add your email
      - Add scopes: `../auth/calendar`
    - Application type: "Desktop app"
-   - Name: "Billarr OAuth"
+   - Name: "Billkeep OAuth"
    - Click "Create"
    - Download the credentials JSON
 

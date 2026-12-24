@@ -111,7 +111,7 @@ const ExpensesView = ({ bills }) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `billarr-expenses-${selectedYear}.csv`;
+    a.download = `billkeep-expenses-${selectedYear}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

@@ -168,7 +168,7 @@ class TelegramBotService {
       await this.setChatId(chatId);
     }
     return this.sendMessage(chatId,
-      '👋 <b>Billarr is connected!</b>\n\n' +
+      '👋 <b>Billkeep is connected!</b>\n\n' +
       'This chat will now receive bill reminders, and you can manage bills right from here.\n\n' +
       'Send /help to see available commands.'
     );
@@ -176,7 +176,7 @@ class TelegramBotService {
 
   async _cmdHelp(chatId) {
     return this.sendMessage(chatId,
-      '<b>Billarr commands</b>\n\n' +
+      '<b>Billkeep commands</b>\n\n' +
       '/due — bills due in the next 7 days\n' +
       '/overdue — bills past due\n' +
       '/summary — spend summary\n' +

@@ -1,12 +1,12 @@
 <div align="center">
 
-# ⚓ Billarr
+# Billkeep
 
-<img src="logo.png" alt="Billarr Logo" width="300"/>
+<img src="logo.png" alt="Billkeep Logo" width="300"/>
 
 **Self-hosted bill and subscription tracker for the self-hosted community**
 
-*Never walk the plank of late fees again!* 🏴‍☠️💰
+*Every bill, on time, on your own server.*
 
 [![Docker](https://img.shields.io/badge/docker-%230db7ed.svg?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
 [![React](https://img.shields.io/badge/react-%2320232a.svg?style=for-the-badge&logo=react&logoColor=%2361DAFB)](https://reactjs.org/)
@@ -19,13 +19,13 @@
 
 ---
 
-## 🎯 What is Billarr?
+## 🎯 What is Billkeep?
 
-Billarr is a self-hosted bill tracking and subscription management application designed for the self-hosted community. Track recurring bills, visualise spending trends, get reminders before payments are due, and keep your financial data on your own server — no subscriptions, no cloud, no tracking.
+Billkeep is a self-hosted bill tracking and subscription management application designed for the self-hosted community. Track recurring bills, visualise spending trends, get reminders before payments are due, and keep your financial data on your own server — no subscriptions, no cloud, no tracking.
 
-Inspired by the naming and aesthetic of the \*arr ecosystem.
+Billkeep was called **Billarr** until v2.5. Existing installs keep working after the rename: see [Upgrading from Billarr](#upgrading-from-billarr).
 
-### Why Billarr?
+### Why Billkeep?
 
 - 🔒 **Privacy First** — your financial data stays on your server, full stop
 - 📊 **Actual Insights** — spending dashboard, category breakdowns, price change history
@@ -43,19 +43,19 @@ Inspired by the naming and aesthetic of the \*arr ecosystem.
 
 | Login | Calendar |
 |---|---|
-| [![Login](Screenshots/BillarrLogin.png)](Screenshots/BillarrLogin.png) | [![Calendar View](Screenshots/BillarrCalendarView.png)](Screenshots/BillarrCalendarView.png) |
+| [![Login](Screenshots/BillkeepLogin.png)](Screenshots/BillkeepLogin.png) | [![Calendar View](Screenshots/BillkeepCalendarView.png)](Screenshots/BillkeepCalendarView.png) |
 
 | List View | Bill Entry |
 |---|---|
-| [![List View](Screenshots/BillarrListView.png)](Screenshots/BillarrListView.png) | [![Bill Entry](Screenshots/BIllarBillEntryView.png)](Screenshots/BIllarBillEntryView.png) |
+| [![List View](Screenshots/BillkeepListView.png)](Screenshots/BillkeepListView.png) | [![Bill Entry](Screenshots/BillkeepBillEntryView.png)](Screenshots/BillkeepBillEntryView.png) |
 
 | Expenses View | Reports / Dashboard |
 |---|---|
-| [![Expenses View](Screenshots/BillarrExpensesView.png)](Screenshots/BillarrExpensesView.png) | [![Reports View](Screenshots/BillarrReportsView.png)](Screenshots/BillarrReportsView.png) |
+| [![Expenses View](Screenshots/BillkeepExpensesView.png)](Screenshots/BillkeepExpensesView.png) | [![Reports View](Screenshots/BillkeepReportsView.png)](Screenshots/BillkeepReportsView.png) |
 
 | Reports Expanded | Settings |
 |---|---|
-| [![Reports Expanded](Screenshots/BillarrReportsExpanded.png)](Screenshots/BillarrReportsExpanded.png) | [![Settings](Screenshots/BillarrSettingsView.png)](Screenshots/BillarrSettingsView.png) |
+| [![Reports Expanded](Screenshots/BillkeepReportsExpanded.png)](Screenshots/BillkeepReportsExpanded.png) | [![Settings](Screenshots/BillkeepSettingsView.png)](Screenshots/BillkeepSettingsView.png) |
 
 </div>
 
@@ -103,7 +103,7 @@ Inspired by the naming and aesthetic of the \*arr ecosystem.
 - **Auto Backup** — timestamped JSON snapshot written to `./data/` before every database migration
 - **Manual Backup** — download a full JSON backup any time from Settings (admin only)
 - **CSV Export** — export all bills or an annual expenses view to CSV
-- **CSV Import** — bulk-import from a Billarr-format CSV (admin only)
+- **CSV Import** — bulk-import from a Billkeep-format CSV (admin only)
 
 ### 🔧 Technical
 
@@ -129,8 +129,8 @@ Create a `docker-compose.yml`:
 ```yaml
 services:
   backend:
-    image: ghcr.io/sovereignalmida/billarr-backend:latest
-    container_name: billarr-backend
+    image: ghcr.io/sovereignalmida/billkeep-backend:latest
+    container_name: billkeep-backend
     volumes:
       - ./data:/app/data
     environment:
@@ -139,12 +139,12 @@ services:
       - DB_PATH=/app/data/bills.db
       # Auth — choose one mode (see Authentication section below):
       # - JWT_SECRET=change-this-to-a-long-random-string   # recommended
-      # - BILLARR_PASSWORD=changeme                        # legacy single-password
+      # - BILLKEEP_PASSWORD=changeme                        # legacy single-password
     restart: unless-stopped
 
   frontend:
-    image: ghcr.io/sovereignalmida/billarr-frontend:latest
-    container_name: billarr-frontend
+    image: ghcr.io/sovereignalmida/billkeep-frontend:latest
+    container_name: billkeep-frontend
     ports:
       - "8080:80"
     depends_on:
@@ -171,8 +171,8 @@ Migrations run automatically on startup. Your `./data/` is backed up to a timest
 ### Build from source
 
 ```bash
-git clone https://github.com/sovereignalmida/billarr.git
-cd billarr
+git clone https://github.com/sovereignalmida/billkeep.git
+cd billkeep
 cp docker-compose.example.yml docker-compose.yml
 # Swap image: lines for build: lines in the compose file
 docker compose up -d --build
@@ -196,7 +196,7 @@ Iterate freely; tear down with `docker compose -f docker-compose.dev.yml down` w
 
 ## 🔐 Authentication
 
-Billarr supports three modes. Pick one and set it in your `docker-compose.yml` environment.
+Billkeep supports three modes. Pick one and set it in your `docker-compose.yml` environment.
 
 ### Mode 1: JWT user accounts (recommended)
 
@@ -211,7 +211,7 @@ environment:
 
 **First-run setup:**
 
-1. Open Billarr — a first-run setup screen appears automatically when no users exist yet
+1. Open Billkeep — a first-run setup screen appears automatically when no users exist yet
 2. Enter your name, email address, and a password (minimum 8 characters)
 3. Your account is created as **admin**
 4. Log in and start tracking
@@ -233,7 +233,7 @@ One shared password for the whole instance. Simpler, but no roles or per-user ac
 
 ```yaml
 environment:
-  - BILLARR_PASSWORD=changeme
+  - BILLKEEP_PASSWORD=changeme
 ```
 
 The browser stores it in `sessionStorage` and prompts again on 401.
@@ -251,10 +251,20 @@ Leave both variables unset. Anyone with network access can use the app. Only app
 | Variable | Default | Description |
 |---|---|---|
 | `JWT_SECRET` | *(unset)* | Enable JWT user accounts. Set to a long random string. |
-| `BILLARR_PASSWORD` | *(unset)* | Enable legacy single-password mode. Ignored if `JWT_SECRET` is set. |
+| `BILLKEEP_PASSWORD` | *(unset)* | Enable legacy single-password mode. Ignored if `JWT_SECRET` is set. |
+| `BILLKEEP_SECRET_KEY` | *(unset)* | Encrypts stored secrets such as the email-ingest mailbox password. 16+ random characters. |
 | `PORT` | `3001` | Backend API port |
 | `DB_PATH` | `/app/data/bills.db` | SQLite database path inside the container |
 | `CORS_ORIGIN` | `http://localhost:8080` | Allowed CORS origin. Set to your frontend's public URL in production. |
+
+### Upgrading from Billarr
+
+Billkeep is the new name for Billarr. Nothing has to change for an existing install to keep working:
+
+- **Environment variables.** `BILLARR_PASSWORD` and `BILLARR_SECRET_KEY` are still read when the `BILLKEEP_` names are unset. Rename them when convenient, and keep the *value* of the secret key the same, or stored mailbox passwords can no longer be decrypted. The backend logs a reminder at startup while an old name is in use.
+- **Docker images.** New images are published as `ghcr.io/sovereignalmida/billkeep-backend` and `billkeep-frontend`. The old `billarr-*` image names still receive the same builds for now, so switch your compose file at your own pace.
+- **Logins and settings.** Browsers carry the saved login and theme over to the new names on first load, and keep the old names in step for now, so nobody is signed out, even in tabs left open across the upgrade or after a rollback.
+- **Data.** The database, its path and the `./data` folder are unchanged.
 
 ### Data Persistence
 
@@ -294,7 +304,7 @@ Full guide: [GOOGLE_CALENDAR_SETUP.md](GOOGLE_CALENDAR_SETUP.md)
 
 ### Bill emails (10 minutes, optional)
 
-1. Add `BILLARR_SECRET_KEY` to the backend environment
+1. Add `BILLKEEP_SECRET_KEY` to the backend environment
 2. Use a mailbox that only gets bills (a Gmail filter that forwards vendor mail works)
 3. Enter its IMAP login in **Settings → Email** and turn on automatic checks
 4. Review new bills in the **Inbox** and apply them
@@ -309,7 +319,7 @@ Full guide: [EMAIL_INGEST.md](EMAIL_INGEST.md)
 - **[NOTIFICATIONS.md](NOTIFICATIONS.md)** — complete notification setup guide
 - **[TELEGRAM_SETUP.md](TELEGRAM_SETUP.md)** — Telegram bot configuration step-by-step
 - **[GOOGLE_CALENDAR_SETUP.md](GOOGLE_CALENDAR_SETUP.md)** — Google Calendar integration
-- **[EMAIL_INGEST.md](EMAIL_INGEST.md)** — forward bill emails to Billarr's Inbox
+- **[EMAIL_INGEST.md](EMAIL_INGEST.md)** — forward bill emails to Billkeep's Inbox
 - **[CONTRIBUTING.md](CONTRIBUTING.md)** — how to contribute
 
 ---
@@ -328,8 +338,8 @@ Full guide: [EMAIL_INGEST.md](EMAIL_INGEST.md)
 
 Contributions are welcome.
 
-- Report bugs via [GitHub Issues](https://github.com/sovereignalmida/billarr/issues)
-- Suggest features via [GitHub Discussions](https://github.com/sovereignalmida/billarr/discussions)
+- Report bugs via [GitHub Issues](https://github.com/sovereignalmida/billkeep/issues)
+- Suggest features via [GitHub Discussions](https://github.com/sovereignalmida/billkeep/discussions)
 - Open an issue before starting major work
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
@@ -358,7 +368,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ## 🙏 Acknowledgments
 
-- Inspired by the naming and aesthetic of the \*arr self-hosted ecosystem
 - Built for and by the self-hosted community
 
 ---
@@ -371,8 +380,8 @@ MIT — see [LICENSE](LICENSE) for details.
 
 ## 💬 Support
 
-- **Issues:** [GitHub Issues](https://github.com/sovereignalmida/billarr/issues)
-- **Discussions:** [GitHub Discussions](https://github.com/sovereignalmida/billarr/discussions)
+- **Issues:** [GitHub Issues](https://github.com/sovereignalmida/billkeep/issues)
+- **Discussions:** [GitHub Discussions](https://github.com/sovereignalmida/billkeep/discussions)
 
 ---
 
@@ -380,8 +389,6 @@ MIT — see [LICENSE](LICENSE) for details.
 
 **Made with ❤️ for the self-hosted community**
 
-⚓ *Hoist the sails on your finances* 🏴‍☠️
-
-[⬆ Back to Top](#-billarr)
+[⬆ Back to Top](#billkeep)
 
 </div>

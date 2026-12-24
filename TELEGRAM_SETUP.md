@@ -1,6 +1,6 @@
 # 📱 Telegram Notifications Setup Guide
 
-Get Billarr reminders sent directly to your Telegram!
+Get Billkeep reminders sent directly to your Telegram!
 
 ## Quick Setup (5 minutes)
 
@@ -14,9 +14,9 @@ Get Billarr reminders sent directly to your Telegram!
 
 4. **Send the command:** `/newbot`
 
-5. **Choose a name** for your bot (e.g., "Billarr")
+5. **Choose a name** for your bot (e.g., "Billkeep")
 
-6. **Choose a username** for your bot (must end in 'bot', e.g., "mybillarr_bot")
+6. **Choose a username** for your bot (must end in 'bot', e.g., "mybillkeep_bot")
 
 7. **Save your bot token** - BotFather will send you something like:
    ```
@@ -26,9 +26,9 @@ Get Billarr reminders sent directly to your Telegram!
    
    ⚠️ **Keep this token secret!** It gives full control of your bot.
 
-### Step 2: Configure in Billarr
+### Step 2: Configure in Billkeep
 
-1. **Open Billarr** in your browser
+1. **Open Billkeep** in your browser
 
 2. **Click the ⚙️ Settings button**
 
@@ -40,11 +40,11 @@ Get Billarr reminders sent directly to your Telegram!
 
 ### Step 3: Connect your chat
 
-1. **Search for your bot** by the username you created (e.g., @mybillarr_bot)
+1. **Search for your bot** by the username you created (e.g., @mybillkeep_bot)
 
 2. **Click "Start"** or send `/start`
 
-3. Billarr replies with a welcome message and automatically saves your chat ID —
+3. Billkeep replies with a welcome message and automatically saves your chat ID —
    no need to look it up via @userinfobot manually. (If you'd rather set it by hand,
    message [@userinfobot](https://t.me/userinfobot) to get your numeric chat ID and paste it
    into the Chat ID field instead.)
@@ -90,7 +90,7 @@ Account: Account #987654
 
 ## Bot Commands & Buttons
 
-Billarr's bot is two-way — you can act on it, not just receive from it.
+Billkeep's bot is two-way — you can act on it, not just receive from it.
 
 **Reminder messages** carry inline buttons:
 - **✅ Mark Paid** — marks the bill paid (and auto-creates the next occurrence if it's recurring, same as doing it in the web UI)
@@ -111,7 +111,7 @@ Billarr's bot is two-way — you can act on it, not just receive from it.
 | `/snooze <vendor> [days]` | Silences reminders for a bit (default 1 day if omitted) |
 
 Vendor matching is case-insensitive and partial (e.g. `/paid netflix` matches "Netflix"). If more
-than one vendor matches, Billarr lists the matches and asks you to be more specific.
+than one vendor matches, Billkeep lists the matches and asks you to be more specific.
 
 **Hold vs. Snooze** — these solve different problems: Hold is a structural, series-level pause (stop
 generating future occurrences of a recurring bill). Snooze is a temporary, single-instance quiet
@@ -120,14 +120,14 @@ nothing to remember to undo.
 
 ### How this works under the hood
 
-Two-way features need Telegram to be able to reach *into* Billarr (buttons and commands are
+Two-way features need Telegram to be able to reach *into* Billkeep (buttons and commands are
 delivered via a webhook), which is different from sending reminders *out* to Telegram:
 
 - **Outbound reminders** (the scheduler pushing messages to you) work with zero public exposure —
-  Billarr just makes an outbound HTTPS call to Telegram's API.
-- **Inbound buttons/commands** require Billarr to have a public HTTPS URL Telegram can call. Set
+  Billkeep just makes an outbound HTTPS call to Telegram's API.
+- **Inbound buttons/commands** require Billkeep to have a public HTTPS URL Telegram can call. Set
   the `PUBLIC_URL` environment variable on the backend service (e.g.
-  `PUBLIC_URL=https://billarr.yourdomain.com`) and save your bot token again in Settings — this
+  `PUBLIC_URL=https://billkeep.yourdomain.com`) and save your bot token again in Settings — this
   automatically registers the webhook with Telegram. No domain of your own? A tunnel (Cloudflare
   Tunnel, Tailscale Funnel, ngrok) works too — Telegram only cares that `PUBLIC_URL` is reachable
   over HTTPS, not how.
@@ -184,7 +184,7 @@ curl -X POST "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/sendMessage" \
   -H "Content-Type: application/json" \
   -d '{
     "chat_id": "<YOUR_CHAT_ID>",
-    "text": "Test message from Billarr!"
+    "text": "Test message from Billkeep!"
   }'
 ```
 
@@ -199,7 +199,7 @@ directly:
 curl "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getWebhookInfo"
 ```
 Look at `last_error_message` — a `405` usually means your reverse proxy isn't forwarding
-`/telegram/webhook` to Billarr's backend; anything else is worth checking against
+`/telegram/webhook` to Billkeep's backend; anything else is worth checking against
 `docker compose logs backend | grep -i telegram`.
 
 ### Common Errors
@@ -286,7 +286,7 @@ If you think your token was exposed:
 
 ## Disabling Telegram Notifications
 
-1. Go to Settings in Billarr
+1. Go to Settings in Billkeep
 2. Change Notification Method to "none" or choose another method
 3. Click "Save Settings"
 

@@ -1,12 +1,12 @@
 services:
   backend:
-    image: ghcr.io/sovereignalmida/billarr-backend:latest
+    image: ghcr.io/sovereignalmida/billkeep-backend:latest
     # To build locally instead: comment out image above and uncomment:
     # build: ./backend
-    container_name: billarr-backend
+    container_name: billkeep-backend
     labels:
-      - "com.billarr.description=Billarr Backend API"
-      - "com.billarr.version=2.2.1"
+      - "com.billkeep.description=Billkeep Backend API"
+      - "com.billkeep.version=2.4.1"
     ports:
       # Loopback-only — the frontend reaches the backend over Docker's
       # internal network (see frontend/nginx.conf), not via this published
@@ -21,13 +21,13 @@ services:
       - DB_PATH=/app/data/bills.db
       # Auth — pick one (see README.md#authentication):
       # - JWT_SECRET=change-this-to-a-long-random-string   # recommended; generate with: openssl rand -hex 32
-      # - BILLARR_PASSWORD=changeme                        # legacy single-password
+      # - BILLKEEP_PASSWORD=changeme                        # legacy single-password
       # Set to your public HTTPS URL to enable the Telegram bot's two-way
       # features (buttons, slash commands) — see TELEGRAM_SETUP.md:
-      # - PUBLIC_URL=https://billarr.yourdomain.com
+      # - PUBLIC_URL=https://billkeep.yourdomain.com
       # Needed only for email ingest (encrypts the mailbox password); 16+ characters.
       # Generate with: openssl rand -hex 32. Keep it: changing it means re-entering the password.
-      # - BILLARR_SECRET_KEY=change-this-to-a-long-random-string
+      # - BILLKEEP_SECRET_KEY=change-this-to-a-long-random-string
       # Only needed if your frontend is reachable at a non-default URL:
       # - CORS_ORIGIN=http://localhost:8080
     restart: unless-stopped
@@ -39,13 +39,13 @@ services:
       start_period: 5s
 
   frontend:
-    image: ghcr.io/sovereignalmida/billarr-frontend:latest
+    image: ghcr.io/sovereignalmida/billkeep-frontend:latest
     # To build locally instead: comment out image above and uncomment:
     # build: ./frontend
-    container_name: billarr-frontend
+    container_name: billkeep-frontend
     labels:
-      - "com.billarr.description=Billarr Frontend Web Interface"
-      - "com.billarr.version=2.2.1"
+      - "com.billkeep.description=Billkeep Frontend Web Interface"
+      - "com.billkeep.version=2.4.1"
     ports:
       - "8080:80"
     depends_on:

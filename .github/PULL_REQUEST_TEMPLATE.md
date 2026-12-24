@@ -24,5 +24,5 @@ If applicable, add screenshots of UI changes.
 - [ ] No breaking changes (or documented)
 - [ ] Commit messages are clear
 
-## 🏴‍☠️ Additional Notes
+## Additional Notes
 Any additional information or context.

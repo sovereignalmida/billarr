@@ -8,8 +8,12 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  BACKEND_IMAGE: ghcr.io/sovereignalmida/billarr-backend
-  FRONTEND_IMAGE: ghcr.io/sovereignalmida/billarr-frontend
+  BACKEND_IMAGE: ghcr.io/sovereignalmida/billkeep-backend
+  FRONTEND_IMAGE: ghcr.io/sovereignalmida/billkeep-frontend
+  # Renamed from Billarr: also publish under the old image names for a
+  # transition period so existing compose files keep pulling updates.
+  LEGACY_BACKEND_IMAGE: ghcr.io/sovereignalmida/billarr-backend
+  LEGACY_FRONTEND_IMAGE: ghcr.io/sovereignalmida/billarr-frontend
 
 jobs:
   build-and-push:
@@ -36,7 +40,9 @@ jobs:
         id: meta-backend
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.BACKEND_IMAGE }}
+          images: |
+            ${{ env.BACKEND_IMAGE }}
+            ${{ env.LEGACY_BACKEND_IMAGE }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,prefix=sha-
@@ -58,7 +64,9 @@ jobs:
         id: meta-frontend
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.FRONTEND_IMAGE }}
+          images: |
+            ${{ env.FRONTEND_IMAGE }}
+            ${{ env.LEGACY_FRONTEND_IMAGE }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,prefix=sha-

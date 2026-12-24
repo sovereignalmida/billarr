@@ -21,7 +21,7 @@ const quiet = (fn) => async (...args) => {
  */
 const makeDb = quiet(async ({ legacyBills = [] } = {}) => {
   const db = new sqlite3.Database(':memory:');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'billarr-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'billkeep-test-'));
   const dbPath = path.join(dir, 'bills.db');
 
   await dbRun(db, `CREATE TABLE migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL,

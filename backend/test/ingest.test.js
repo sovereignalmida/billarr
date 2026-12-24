@@ -15,7 +15,7 @@ const F = require('./fixtures/emails');
 async function setup(today = '2026-12-15') {
   const db = await makeDb();
   const svc = makeServices(db, today);
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'billarr-inbox-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'billkeep-inbox-'));
   const inbox = new InboxService(db, svc.accounts, svc.statements, { dataDir });
   return { db, svc, inbox, dataDir };
 }
@@ -194,16 +194,64 @@ test('inbox: ignore and reopen; the detail view strips scripts and remote images
 // ─── Secrets and the IMAP poller ─────────────────────────────────────────
 
 test('secrets: round trip, and nothing works without the key', () => {
-  const prev = process.env.BILLARR_SECRET_KEY;
-  process.env.BILLARR_SECRET_KEY = 'test-key-0123456789';
+  const prev = process.env.BILLKEEP_SECRET_KEY;
+  const prevLegacy = process.env.BILLARR_SECRET_KEY;
+  delete process.env.BILLARR_SECRET_KEY;
+  process.env.BILLKEEP_SECRET_KEY = 'test-key-0123456789';
   const enc = encryptSecret('hunter2');
   assert.notEqual(enc, 'hunter2');
   assert.equal(decryptSecret(enc), 'hunter2');
-  process.env.BILLARR_SECRET_KEY = 'another-key-0123456789';
+  process.env.BILLKEEP_SECRET_KEY = 'another-key-0123456789';
   assert.throws(() => decryptSecret(enc), /could not be decrypted/);
+  delete process.env.BILLKEEP_SECRET_KEY;
+  assert.throws(() => encryptSecret('x'), /BILLKEEP_SECRET_KEY/);
+  if (prev) process.env.BILLKEEP_SECRET_KEY = prev;
+  if (prevLegacy) process.env.BILLARR_SECRET_KEY = prevLegacy;
+});
+
+test('secrets: the legacy BILLARR_SECRET_KEY still works, and BILLKEEP_ wins when both are set', () => {
+  const prev = { k: process.env.BILLKEEP_SECRET_KEY, l: process.env.BILLARR_SECRET_KEY };
+  delete process.env.BILLKEEP_SECRET_KEY;
+  process.env.BILLARR_SECRET_KEY = 'legacy-key-0123456789';
+  const enc = encryptSecret('hunter2');
+  assert.equal(decryptSecret(enc), 'hunter2');
+
+  // Renaming the variable without changing its value keeps old secrets readable.
   delete process.env.BILLARR_SECRET_KEY;
-  assert.throws(() => encryptSecret('x'), /BILLARR_SECRET_KEY/);
-  if (prev) process.env.BILLARR_SECRET_KEY = prev;
+  process.env.BILLKEEP_SECRET_KEY = 'legacy-key-0123456789';
+  assert.equal(decryptSecret(enc), 'hunter2');
+
+  process.env.BILLARR_SECRET_KEY = 'some-other-key-0123456789';
+  assert.equal(decryptSecret(enc), 'hunter2');
+
+  process.env.BILLKEEP_SECRET_KEY = '';
+  assert.throws(() => decryptSecret(enc), /could not be decrypted/);
+
+  // A too-short BILLKEEP_ value (a placeholder) does not hide a working legacy key.
+  process.env.BILLARR_SECRET_KEY = 'legacy-key-0123456789';
+  process.env.BILLKEEP_SECRET_KEY = 'changeme';
+  assert.equal(decryptSecret(enc), 'hunter2');
+  const { invalidEnv } = require('../utils/env');
+  const { validSecretKey } = require('../utils/secrets');
+  assert.deepEqual(invalidEnv({ SECRET_KEY: validSecretKey }), ['SECRET_KEY']);
+
+  for (const [name, v] of [['BILLKEEP_SECRET_KEY', prev.k], ['BILLARR_SECRET_KEY', prev.l]]) {
+    if (v) process.env[name] = v; else delete process.env[name];
+  }
+});
+
+test('env: brandEnv prefers BILLKEEP_, falls back to BILLARR_, and reports legacy-only names', () => {
+  const { brandEnv, legacyOnlyEnv } = require('../utils/env');
+  const saved = ['BILLKEEP_PASSWORD', 'BILLARR_PASSWORD'].map((n) => [n, process.env[n]]);
+  delete process.env.BILLKEEP_PASSWORD; delete process.env.BILLARR_PASSWORD;
+  assert.equal(brandEnv('PASSWORD'), undefined);
+  process.env.BILLARR_PASSWORD = 'old';
+  assert.equal(brandEnv('PASSWORD'), 'old');
+  assert.deepEqual(legacyOnlyEnv(['PASSWORD']), ['PASSWORD']);
+  process.env.BILLKEEP_PASSWORD = 'new';
+  assert.equal(brandEnv('PASSWORD'), 'new');
+  assert.deepEqual(legacyOnlyEnv(['PASSWORD']), []);
+  for (const [n, v] of saved) { if (v) process.env[n] = v; else delete process.env[n]; }
 });
 
 function fakeMailbox(messages) {
@@ -223,13 +271,13 @@ function fakeMailbox(messages) {
 }
 
 test('imap: settings never expose the password; enabling needs the key and credentials', async () => {
-  const prev = process.env.BILLARR_SECRET_KEY;
+  const prev = process.env.BILLKEEP_SECRET_KEY;
   const { db, inbox } = await setup();
   const ingest = new ImapIngest(db, inbox, { clientFactory: fakeMailbox([]).factory });
-  delete process.env.BILLARR_SECRET_KEY;
-  await assert.rejects(ingest.saveSettings({ imap_host: 'imap.example', imap_user: 'u', imap_password: 'p' }), /BILLARR_SECRET_KEY/);
+  delete process.env.BILLKEEP_SECRET_KEY;
+  await assert.rejects(ingest.saveSettings({ imap_host: 'imap.example', imap_user: 'u', imap_password: 'p' }), /BILLKEEP_SECRET_KEY/);
 
-  process.env.BILLARR_SECRET_KEY = 'test-key-0123456789';
+  process.env.BILLKEEP_SECRET_KEY = 'test-key-0123456789';
   await assert.rejects(ingest.saveSettings({ enabled: true }), /host, user and password/);
   const saved = await ingest.saveSettings({ imap_host: 'imap.example', imap_user: 'u', imap_password: 'p', enabled: true, poll_minutes: 5 });
   assert.equal(saved.password_set, true);
@@ -239,12 +287,12 @@ test('imap: settings never expose the password; enabling needs the key and crede
   const row = await dbGet(db, 'SELECT imap_password_enc FROM ingest_settings WHERE id = 1');
   assert.match(row.imap_password_enc, /^v1:/);
   await assert.rejects(ingest.saveSettings({ poll_minutes: 0 }), /poll_minutes/);
-  if (prev) process.env.BILLARR_SECRET_KEY = prev; else delete process.env.BILLARR_SECRET_KEY;
+  if (prev) process.env.BILLKEEP_SECRET_KEY = prev; else delete process.env.BILLKEEP_SECRET_KEY;
 });
 
 test('imap: a poll stores new mail, marks it seen, and notifies once', async () => {
-  const prev = process.env.BILLARR_SECRET_KEY;
-  process.env.BILLARR_SECRET_KEY = 'test-key-0123456789';
+  const prev = process.env.BILLKEEP_SECRET_KEY;
+  process.env.BILLKEEP_SECRET_KEY = 'test-key-0123456789';
   const { db, inbox } = await setup();
   const box = fakeMailbox([F.statementEn, F.faturaPt, F.statementEn]);
   const notified = [];
@@ -263,16 +311,16 @@ test('imap: a poll stores new mail, marks it seen, and notifies once', async () 
   assert.equal(settings.last_error, null);
 
   // With a processed folder, mail is moved instead.
-  await ingest.saveSettings({ imap_processed_folder: 'Billarr/Done' });
+  await ingest.saveSettings({ imap_processed_folder: 'Billkeep/Done' });
   await ingest.pollOnce();
   assert.equal(box.state.moved.length, 3);
-  assert.equal(box.state.moved[0][1], 'Billarr/Done');
-  if (prev) process.env.BILLARR_SECRET_KEY = prev; else delete process.env.BILLARR_SECRET_KEY;
+  assert.equal(box.state.moved[0][1], 'Billkeep/Done');
+  if (prev) process.env.BILLKEEP_SECRET_KEY = prev; else delete process.env.BILLKEEP_SECRET_KEY;
 });
 
 test('imap: a failed connection is recorded for the settings page', async () => {
-  const prev = process.env.BILLARR_SECRET_KEY;
-  process.env.BILLARR_SECRET_KEY = 'test-key-0123456789';
+  const prev = process.env.BILLKEEP_SECRET_KEY;
+  process.env.BILLKEEP_SECRET_KEY = 'test-key-0123456789';
   const { db, inbox } = await setup();
   const factory = () => ({
     connect: async () => { const e = new Error('auth failed'); e.responseText = 'Invalid credentials'; throw e; },
@@ -285,7 +333,7 @@ test('imap: a failed connection is recorded for the settings page', async () => 
   await assert.rejects(ingest.testConnection(), /Could not connect: Invalid credentials/);
   // A later poll is not blocked by the failed one.
   assert.equal(ingest.running, false);
-  if (prev) process.env.BILLARR_SECRET_KEY = prev; else delete process.env.BILLARR_SECRET_KEY;
+  if (prev) process.env.BILLKEEP_SECRET_KEY = prev; else delete process.env.BILLKEEP_SECRET_KEY;
 });
 
 test('reminders: an at-risk account is flagged in the Telegram message', () => {
@@ -367,8 +415,8 @@ test('inbox: a message cut off before processing is finished on restart or re-po
 });
 
 test('imap: the saved password is never sent to an unsaved server', async () => {
-  const prev = process.env.BILLARR_SECRET_KEY;
-  process.env.BILLARR_SECRET_KEY = 'test-key-0123456789';
+  const prev = process.env.BILLKEEP_SECRET_KEY;
+  process.env.BILLKEEP_SECRET_KEY = 'test-key-0123456789';
   const { db, inbox } = await setup();
   const seen = [];
   const factory = (config) => { seen.push(config); return { connect: async () => {}, status: async () => ({ messages: 1, unseen: 0 }), logout: async () => {} }; };
@@ -381,7 +429,7 @@ test('imap: the saved password is never sent to an unsaved server', async () => 
   await ingest.testConnection({ imap_host: 'imap.example', imap_folder: 'Bills' });
   await ingest.testConnection({ imap_host: 'evil.example', imap_password: 'typed' });
   assert.deepEqual(seen.map((c) => [c.host, c.password]), [['imap.example', 'secret-pass'], ['evil.example', 'typed']]);
-  if (prev) process.env.BILLARR_SECRET_KEY = prev; else delete process.env.BILLARR_SECRET_KEY;
+  if (prev) process.env.BILLKEEP_SECRET_KEY = prev; else delete process.env.BILLKEEP_SECRET_KEY;
 });
 
 test('inbox: an apply cut off after the ledger write is finished on restart, not offered again', async () => {
@@ -477,8 +525,8 @@ test('inbox: a partial payment on an overdue bill keeps the account at risk', as
 });
 
 test('imap: mail stored before a mid-poll failure is still announced', async () => {
-  const prev = process.env.BILLARR_SECRET_KEY;
-  process.env.BILLARR_SECRET_KEY = 'test-key-0123456789';
+  const prev = process.env.BILLKEEP_SECRET_KEY;
+  process.env.BILLKEEP_SECRET_KEY = 'test-key-0123456789';
   const { db, inbox } = await setup();
   const box = fakeMailbox([F.statementEn, F.paymentEn]);
   const factory = (config) => {
@@ -491,7 +539,7 @@ test('imap: mail stored before a mid-poll failure is still announced', async () 
   await ingest.saveSettings({ imap_host: 'imap.example', imap_user: 'u', imap_password: 'p' });
   await assert.rejects(ingest.pollOnce(), /connection reset/);
   assert.deepEqual(notified, [2]);
-  if (prev) process.env.BILLARR_SECRET_KEY = prev; else delete process.env.BILLARR_SECRET_KEY;
+  if (prev) process.env.BILLKEEP_SECRET_KEY = prev; else delete process.env.BILLKEEP_SECRET_KEY;
 });
 
 test('apply: a rejected form leaves no account link or sender rule behind', async () => {
@@ -522,8 +570,8 @@ test('recover: a past-due apply cut off after its statement still flags the acco
 });
 
 test('imap: an email over 25 MB is marked read without downloading it', async () => {
-  const prev = process.env.BILLARR_SECRET_KEY;
-  process.env.BILLARR_SECRET_KEY = 'test-key-0123456789';
+  const prev = process.env.BILLKEEP_SECRET_KEY;
+  process.env.BILLKEEP_SECRET_KEY = 'test-key-0123456789';
   const { db, inbox } = await setup();
   const box = fakeMailbox([F.statementEn, F.paymentEn]);
   let sourceFetches = 0;
@@ -546,7 +594,7 @@ test('imap: an email over 25 MB is marked read without downloading it', async ()
   assert.deepEqual(box.state.flagged.map(([uid, flags]) => [uid, flags]).sort(), [['1', ['\\Seen']], ['2', ['\\Seen']]]);
   assert.equal(box.state.flagged[0][1][0], '\\' + 'Seen'); // one backslash: the real IMAP flag
   assert.match((await ingest.getSettings()).last_error, /over 25 MB/);
-  if (prev) process.env.BILLARR_SECRET_KEY = prev; else delete process.env.BILLARR_SECRET_KEY;
+  if (prev) process.env.BILLKEEP_SECRET_KEY = prev; else delete process.env.BILLKEEP_SECRET_KEY;
 });
 
 test('parser: a forward of a forward gives the innermost sender, not the person who passed it on', async () => {

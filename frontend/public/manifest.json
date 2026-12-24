@@ -1,6 +1,6 @@
 {
-  "short_name": "Billarr",
-  "name": "Billarr - Bill Tracking",
+  "short_name": "Billkeep",
+  "name": "Billkeep - Bill Tracking",
   "description": "Self-hosted bill tracking and reminders",
   "icons": [
     {

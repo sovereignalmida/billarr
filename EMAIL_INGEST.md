@@ -1,6 +1,6 @@
 # Email ingest
 
-Billarr can read a mailbox you forward bill emails to. New mail lands in the **Inbox**, where you check what Billarr found (the account, the kind of email, the amount and due date) and apply it as a statement, a payment or a past-due notice. **Nothing changes a balance until you apply it.**
+Billkeep can read a mailbox you forward bill emails to. New mail lands in the **Inbox**, where you check what Billkeep found (the account, the kind of email, the amount and due date) and apply it as a statement, a payment or a past-due notice. **Nothing changes a balance until you apply it.**
 
 No model or GPU is involved: matching and the amount/due-date suggestions are plain rules, in English and Portuguese.
 
@@ -12,18 +12,18 @@ The mailbox password is stored encrypted. Add a key to the backend's environment
 services:
   backend:
     environment:
-      - BILLARR_SECRET_KEY=paste-the-output-of-openssl-rand-hex-32
+      - BILLKEEP_SECRET_KEY=paste-the-output-of-openssl-rand-hex-32
 ```
 
 Restart the backend after adding it. Without the key, Settings → Email says so and won't save a password.
 
 ## 2. Pick a mailbox
 
-Use a mailbox that only receives bills. Billarr reads every unseen message in the folder you choose.
+Use a mailbox that only receives bills. Billkeep reads every unseen message in the folder you choose.
 
 - **A dedicated address** (`bills@yourdomain`, or a new Gmail/Outlook account) is the simplest. Point the billing email on each vendor account at it, or forward to it.
 - **A Gmail filter** from your main inbox: Settings → Forwarding → add the bills address, then a filter (`from:(@vendor1.com OR @vendor2.pt)`) that forwards to it. Auto-forwarded mail keeps the vendor as the sender, so matching just works.
-- **Forwarding by hand** also works: Billarr reads the "Forwarded message" block (Gmail and Apple Mail in English or Portuguese, and Outlook) and matches on the original sender.
+- **Forwarding by hand** also works: Billkeep reads the "Forwarded message" block (Gmail and Apple Mail in English or Portuguese, and Outlook) and matches on the original sender.
 
 ### Gmail
 
@@ -42,11 +42,11 @@ As an admin, open **Settings → Email**:
 | IMAP server, Port, Use TLS | From your provider (above). |
 | Username, Password | The password is never shown again. Type a new one to replace it. |
 | Folder | Usually `INBOX`. |
-| Move handled mail to | Optional folder (e.g. `Billarr`, which must exist). Empty = mark as read and leave it. |
+| Move handled mail to | Optional folder (e.g. `Billkeep`, which must exist). Empty = mark as read and leave it. |
 | Check every (minutes) | Default 10. |
 | Check this mailbox automatically | Turn on once Test connection works. |
 
-**Test connection** shows how many messages and unread messages the folder has. **Check now** fetches immediately. Billarr only looks at **unread** mail, up to 50 per check. A message it couldn't store stays unread and is retried.
+**Test connection** shows how many messages and unread messages the folder has. **Check now** fetches immediately. Billkeep only looks at **unread** mail, up to 50 per check. A message it couldn't store stays unread and is retried.
 
 If Telegram is set up, each check that brings new mail sends one message: "📬 3 bill emails to review".
 

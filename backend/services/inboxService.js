@@ -45,6 +45,7 @@ class InboxService {
     } catch (err) {
       parseError = err;
       parsed = {
+        // Stays @billarr.local after the rename: it is the stored dedupe key for mail without a Message-ID.
         messageId: `<sha256-${crypto.createHash('sha256').update(buf).digest('hex')}@billarr.local>`,
         fromAddress: null, fromDomain: null, fromName: null, subject: null, text: '', date: null, hasAttachments: false,
       };

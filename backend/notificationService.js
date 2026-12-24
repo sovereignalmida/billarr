@@ -3,7 +3,7 @@ const TelegramBotService = require('./services/telegramBotService');
 const { escapeHtml } = TelegramBotService;
 
 /*
- * BILLARR SMART NOTIFICATION SCHEDULE
+ * BILLKEEP SMART NOTIFICATION SCHEDULE
  * =====================================
  * 7+ days away  → Once daily at 9am
  * 3-6 days away → Once daily at 9am
@@ -30,7 +30,7 @@ class NotificationService {
 
   // Start the scheduler - checks every 30 minutes
   start() {
-    console.log('📅 Billarr smart notification scheduler started');
+    console.log('📅 Billkeep smart notification scheduler started');
     console.log('   📋 Schedule:');
     console.log('   • 7+ days: Once daily at 9am');
     console.log('   • 3-6 days: Once daily at 9am');
@@ -234,7 +234,7 @@ class NotificationService {
     const link = process.env.PUBLIC_URL ? `\n${escapeHtml(process.env.PUBLIC_URL)}` : '';
     await this.telegramBotService.sendMessage(
       settings.telegram_chat_id,
-      `📬 <b>${count} bill email${count === 1 ? '' : 's'} to review</b> in the Billarr inbox.${link}`
+      `📬 <b>${count} bill email${count === 1 ? '' : 's'} to review</b> in the Billkeep inbox.${link}`
     );
   }
 

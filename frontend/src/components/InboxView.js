@@ -339,7 +339,7 @@ const InboxView = ({ onAuthError, onChanged, refreshKey }) => {
           {messages && messages.length === 0 && (
             <li className="inbox-empty">
               {tab === 'needs_review'
-                ? 'Nothing to review. Forward bill emails to your Billarr mailbox, or upload a saved .eml.'
+                ? 'Nothing to review. Forward bill emails to your Billkeep mailbox, or upload a saved .eml.'
                 : 'Nothing here.'}
             </li>
           )}

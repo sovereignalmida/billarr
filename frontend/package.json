@@ -1,5 +1,5 @@
 {
-  "name": "billarr-frontend",
+  "name": "billkeep-frontend",
   "version": "2.4.1",
   "private": true,
   "description": "Self-hosted bill tracking and reminders",

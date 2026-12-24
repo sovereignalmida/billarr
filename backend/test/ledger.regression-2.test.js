@@ -27,7 +27,7 @@ test('statement derives past due from previous balance minus payments when the f
   assert.equal((await svc.accounts.list())[0].past_due, 0);
 });
 
-test('a not-yet-due cycle Billarr opened itself is not counted as past due', async () => {
+test('a not-yet-due cycle Billkeep opened itself is not counted as past due', async () => {
   const { svc, account_id } = await setup();
   const r = await svc.statements.record(account_id, { statement_date: '2026-12-19', due_date: '2027-01-10', total_due: 82.4 });
   assert.equal((await svc.accounts.getBill(r.bill_id)).past_due_amount, 0);

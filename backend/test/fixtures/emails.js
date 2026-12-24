@@ -100,7 +100,7 @@ To: <owner@personal.example>
 A sua fatura no valor de 66,69 € está disponível. Vencimento: 29/12/2026.`,
   }),
 
-  // 6b. A forward of a forward (vendor → partner → owner → Billarr), in
+  // 6b. A forward of a forward (vendor → partner → owner → Billkeep), in
   // Proton's layout: the vendor only appears in an "On ... wrote:" line.
   forwardedTwice: msg({
     id: 'fwd-twice-1',

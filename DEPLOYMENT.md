@@ -1,6 +1,6 @@
-# ⚓ Billarr Deployment Guide
+# Billkeep Deployment Guide
 
-![Billarr](logo.png)
+![Billkeep](logo.png)
 
 ## Quick Deploy (Recommended)
 
@@ -105,9 +105,9 @@ services:
   frontend:
     labels:
       - traefik.enable=true
-      - traefik.http.routers.billarr.rule=Host(`billarr.yourdomain.com`)
-      - traefik.http.routers.billarr.tls.certresolver=letsencrypt
-      - traefik.http.services.billarr.loadbalancer.server.port=80
+      - traefik.http.routers.billkeep.rule=Host(`billkeep.yourdomain.com`)
+      - traefik.http.routers.billkeep.tls.certresolver=letsencrypt
+      - traefik.http.services.billkeep.loadbalancer.server.port=80
     networks:
       - your-traefik-network
 ```
@@ -117,8 +117,8 @@ services:
 The full list of environment variables (auth modes, ports, CORS) is in [README.md](README.md#configuration).
 The one deployment-specific variable worth calling out here:
 
-- **`PUBLIC_URL`** — set this to your public HTTPS URL (e.g. `https://billarr.yourdomain.com`) if
-  you want the Telegram bot's two-way features (buttons, slash commands). Without it, Billarr still
+- **`PUBLIC_URL`** — set this to your public HTTPS URL (e.g. `https://billkeep.yourdomain.com`) if
+  you want the Telegram bot's two-way features (buttons, slash commands). Without it, Billkeep still
   works fully — outbound reminders are unaffected — the bot just can't receive anything back. See
   [TELEGRAM_SETUP.md](TELEGRAM_SETUP.md).
 
@@ -153,13 +153,13 @@ BACKUP_DIR="/path/to/backups"
 DATE=$(date +%Y%m%d_%H%M%S)
 
 # Create backup
-cp -r ./data "$BACKUP_DIR/billarr-$DATE"
+cp -r ./data "$BACKUP_DIR/billkeep-$DATE"
 
 # Keep only last 30 backups
 cd "$BACKUP_DIR"
 ls -t | tail -n +31 | xargs rm -rf
 
-echo "Backup completed: billarr-$DATE"
+echo "Backup completed: billkeep-$DATE"
 ```
 
 ### Cron Job
@@ -167,7 +167,7 @@ echo "Backup completed: billarr-$DATE"
 Add to crontab for daily backups at 2 AM:
 
 ```bash
-0 2 * * * /path/to/billarr/backup.sh
+0 2 * * * /path/to/billkeep/backup.sh
 ```
 
 ## Monitoring
@@ -198,7 +198,7 @@ docker compose logs -f frontend
 ### Resource Usage
 
 ```bash
-docker stats billarr-backend billarr-frontend
+docker stats billkeep-backend billkeep-frontend
 ```
 
 ## Troubleshooting
@@ -283,4 +283,4 @@ For issues or questions:
 
 ---
 
-Happy bill tracking with Billarr! ⚓💰
+Happy bill tracking with Billkeep!

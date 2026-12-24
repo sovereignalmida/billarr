@@ -122,7 +122,7 @@ class BillService {
 
     await new Promise((resolve) => {
       rows.forEach(r => {
-        // A Billarr export carries derived statuses. The CSV has no payment
+        // A Billkeep export carries derived statuses. The CSV has no payment
         // amounts, so a partly paid bill comes back as unpaid; a rolled-over
         // bill stays rolled over (its balance is already in its successor).
         if (r.status === 'partial') r = { ...r, status: 'pending' };

@@ -1,6 +1,6 @@
-# Contributing to Billarr
+# Contributing to Billkeep
 
-First off, thanks for taking the time to contribute! ⚓🎉
+First off, thanks for taking the time to contribute!
 
 ## How Can I Contribute?
 
@@ -38,8 +38,8 @@ Feature requests are welcome! Please:
 
 ```bash
 # Clone your fork
-git clone https://github.com/YOUR_USERNAME/billarr.git
-cd billarr
+git clone https://github.com/YOUR_USERNAME/billkeep.git
+cd billkeep
 
 # Run locally (without Docker)
 cd backend && npm install && npm start
@@ -75,7 +75,7 @@ cd ../frontend && npm install && npm start
 ## Project Structure
 
 ```
-billarr/
+billkeep/
 ├── backend/          # Express API
 ├── frontend/         # React app
 ├── docs/            # Documentation
@@ -110,8 +110,8 @@ Feel free to:
 
 ## Code of Conduct
 
-Be kind, respectful, and constructive. We're all here to make Billarr better!
+Be kind, respectful, and constructive. We're all here to make Billkeep better!
 
 ---
 
-Thank you for contributing to Billarr! ⚓💰
+Thank you for contributing to Billkeep!

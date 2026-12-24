@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "⚓ Billarr - Quick Start"
+echo "Billkeep - Quick Start"
 echo "=============================="
 echo ""
 
@@ -55,9 +55,9 @@ sleep 5
 # Check if containers are running
 if $COMPOSE_CMD ps | grep -q "Up\|running"; then
     echo ""
-    echo "✅ Billarr is now running!"
+    echo "✅ Billkeep is now running!"
     echo ""
-    echo "⚓ Access your app at: http://localhost:8080"
+    echo "🌐 Access your app at: http://localhost:8080"
     echo "🔧 Backend API at: http://localhost:3001"
     echo ""
     echo "To stop the app: $COMPOSE_CMD down"

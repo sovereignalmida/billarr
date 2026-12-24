@@ -29,6 +29,7 @@ async function parseRaw(raw) {
   const text = mail.text || (mail.html ? htmlToText(mail.html) : '');
   return {
     messageId: (mail.messageId || '').trim()
+      // Stays @billarr.local after the rename: it is the stored dedupe key for mail without a Message-ID.
       || `<sha256-${crypto.createHash('sha256').update(buf).digest('hex')}@billarr.local>`,
     fromAddress: address,
     fromName: from.name || '',
@@ -105,7 +106,7 @@ function senderIn(text) {
 
 /**
  * The original sender of a mail forwarded by hand. A forward of a forward
- * (vendor → partner → you → Billarr) is unwrapped to the innermost sender,
+ * (vendor → partner → you → Billkeep) is unwrapped to the innermost sender,
  * so the vendor is matched rather than whoever passed it on. Auto-forwarding
  * (Gmail filters, server rules) keeps the original From header, so it needs
  * no unwrapping.

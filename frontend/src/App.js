@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { TOKEN_KEY, THEME_KEY, AUTH_KEY, setStored } from './utils/storageKeys';
 import Calendar from './components/Calendar';
 import BillForm from './components/BillForm';
 import BillDetails from './components/BillDetails';
@@ -24,7 +25,7 @@ function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [inboxCount, setInboxCount] = useState(0);
   const [error, setError] = useState(null);
-  const [theme, setTheme] = useState(() => localStorage.getItem('billarr-theme') || 'light');
+  const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || 'light');
 
   // authStatus: null = loading | { mode: 'jwt'|'legacy'|'none', hasUsers: bool }
   const [authStatus, setAuthStatus] = useState(null);
@@ -53,9 +54,9 @@ function App() {
         if (status.mode === 'none') {
           setNeedsLogin(false);
         } else if (status.mode === 'jwt') {
-          if (!localStorage.getItem('billarr-token')) setNeedsLogin(true);
+          if (!localStorage.getItem(TOKEN_KEY)) setNeedsLogin(true);
         } else if (status.mode === 'legacy') {
-          if (!sessionStorage.getItem('billarr-auth')) setNeedsLogin(true);
+          if (!sessionStorage.getItem(AUTH_KEY)) setNeedsLogin(true);
         }
       })
       .catch(() => setAuthStatus({ mode: 'none' }));
@@ -63,7 +64,7 @@ function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('billarr-theme', theme);
+    setStored(localStorage, THEME_KEY, theme);
   }, [theme]);
 
   const fetchBills = useCallback(async () => {
@@ -182,7 +183,7 @@ function App() {
       <header className="app-header">
         <div className="header-content">
           <div className="app-brand">
-            <img src="/logolong.png" alt="Billarr" className="app-logo" />
+            <img src="/logolong.png" alt="Billkeep" className="app-logo" />
           </div>
           <div className="header-actions">
             <button className={`view-toggle ${view === 'calendar' ? 'active' : ''}`} onClick={() => setView('calendar')}>

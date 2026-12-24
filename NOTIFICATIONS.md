@@ -1,10 +1,10 @@
 # 🔔 Notifications Guide
 
-Complete guide to setting up and using notifications in Billarr.
+Complete guide to setting up and using notifications in Billkeep.
 
 ## Overview
 
-Billarr supports two notification methods:
+Billkeep supports two notification methods:
 
 1. **📱 Telegram** - Instant messages to your phone/desktop, with reply buttons and slash commands (FREE)
 2. **📅 Google Calendar** - Automatic calendar events with reminders (FREE)
@@ -51,7 +51,7 @@ The scheduler will send notifications for bills that meet ALL these conditions:
 **Quick Steps:**
 1. Message @BotFather → `/newbot`
 2. Get bot token
-3. Enter it in Billarr Settings, save
+3. Enter it in Billkeep Settings, save
 4. Send `/start` to your bot — your chat ID is captured automatically
 5. Test!
 
@@ -110,7 +110,7 @@ series — it just expires on its own.
 
 ## Configuration
 
-### In Billarr Settings
+### In Billkeep Settings
 
 1. **Notification Method**
    - `none` - Disabled
@@ -401,4 +401,4 @@ Having issues?
 
 ---
 
-Happy bill tracking with Billarr! Never miss a payment again! ⚓🎉
+Happy bill tracking with Billkeep! Never miss a payment again!

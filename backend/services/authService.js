@@ -3,7 +3,7 @@
  *
  * Enabled when JWT_SECRET env var is set.
  * When disabled, all middleware passes through (no-auth mode).
- * Legacy BILLARR_PASSWORD Basic Auth is handled separately in server.js
+ * Legacy BILLKEEP_PASSWORD (or BILLARR_PASSWORD) Basic Auth is handled separately in server.js
  * for backward-compat when JWT_SECRET is not set.
  */
 

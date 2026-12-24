@@ -15,13 +15,13 @@
 
 ## 1. Problem
 
-Billarr models every bill as an independent row (`bills`) with its own amount, due date and status. The next recurring row is only created when the current one is marked paid (`backend/services/billService.js:122`).
+Billkeep models every bill as an independent row (`bills`) with its own amount, due date and status. The next recurring row is only created when the current one is marked paid (`backend/services/billService.js:122`).
 
 When a household falls behind, this breaks down:
 
 - An unpaid bill stays `overdue` forever and keeps notifying.
 - The next cycle's bill is never created, because the previous one was never marked paid. If the user adds it by hand, there are now two rows nagging for the same account.
-- Billarr never knows the number that actually matters: **what the vendor says I owe right now** (past due + current charges).
+- Billkeep never knows the number that actually matters: **what the vendor says I owe right now** (past due + current charges).
 - Price/amount history is a side table (`bill_amount_history`) fed only by manual edits, so history drifts from reality.
 
 Meanwhile, nearly every vendor already emails the authoritative numbers: statements, payment confirmations and past-due notices.
@@ -29,10 +29,10 @@ Meanwhile, nearly every vendor already emails the authoritative numbers: stateme
 ## 2. Goals
 
 1. **One open obligation per account.** Falling behind grows one balance instead of piling up rows and alerts.
-2. **The vendor is the source of truth.** A statement sets the balance; Billarr doesn't guess.
+2. **The vendor is the source of truth.** A statement sets the balance; Billkeep doesn't guess.
 3. **Payments are first-class.** Partial payments, overpayments and payments with no matching bill all work.
-4. **Email-driven updates.** A dedicated mailbox gets bills/receipts forwarded to it and Billarr keeps itself current.
-5. **Reconciled history.** Every statement is checked against the payments Billarr knows about; gaps are flagged.
+4. **Email-driven updates.** A dedicated mailbox gets bills/receipts forwarded to it and Billkeep keeps itself current.
+5. **Reconciled history.** Every statement is checked against the payments Billkeep knows about; gaps are flagged.
 6. **Privacy stays the default.** No email content leaves the server unless the admin opts in.
 
 ## 3. Non-goals
@@ -40,7 +40,7 @@ Meanwhile, nearly every vendor already emails the authoritative numbers: stateme
 - Paying bills, or connecting to banks (Plaid etc.).
 - Budgeting / income tracking (a possible future feature; this spec makes it easier, not part of it).
 - Running an inbound SMTP server.
-- Per-user data isolation (Billarr's data is still household-wide; roles unchanged).
+- Per-user data isolation (Billkeep's data is still household-wide; roles unchanged).
 
 ## 4. Phases
 
@@ -248,7 +248,7 @@ The migration is idempotent in the sense the migrations table already guarantees
 
 ### 6.1 Approach
 
-Billarr **polls an IMAP mailbox** that the user forwards bill emails to (a dedicated address, a Gmail alias with filters, or a self-hosted mailbox). There's no inbound SMTP server, so no MX records or open port 25 are needed on a homelab.
+Billkeep **polls an IMAP mailbox** that the user forwards bill emails to (a dedicated address, a Gmail alias with filters, or a self-hosted mailbox). There's no inbound SMTP server, so no MX records or open port 25 are needed on a homelab.
 
 Libraries: `imapflow` (IMAP, IDLE support) and `mailparser` (MIME → text/html/attachments).
 
@@ -257,7 +257,7 @@ Libraries: `imapflow` (IMAP, IDLE support) and `mailparser` (MIME → text/html/
 | Setting | Notes |
 |---|---|
 | `imap_host`, `imap_port`, `imap_tls` | |
-| `imap_user`, `imap_password` | Password stored encrypted at rest with a key from env `BILLARR_SECRET_KEY` (new required env when ingest is enabled). Never returned by `GET /api/settings`; the UI shows "••••• set". |
+| `imap_user`, `imap_password` | Password stored encrypted at rest with a key from env `BILLKEEP_SECRET_KEY` (new required env when ingest is enabled). Never returned by `GET /api/settings`; the UI shows "••••• set". |
 | `imap_folder` | Default `INBOX` |
 | `imap_processed_folder` | Optional: move handled mail here. Otherwise mark as `\Seen` |
 | `ingest_poll_minutes` | Default 10; IDLE used when the server supports it |
@@ -343,8 +343,8 @@ New event: when new items land in `needs_review`, send one batched message ("3 b
 Where the build differs from the plan above:
 
 - **Migration** is `016_inbound_messages` (009–015 were taken by Phase 1). `inbound_messages` also stores `from_name`, `suggestion_json` (amount, due date, statement date, currency, candidate accounts, how it matched) and `applied_ref` (the statement or payment it created). `account_senders` has `created_at`. `accounts` gains `at_risk`.
-- **Mail settings live in their own table, `ingest_settings`**, not in `settings`: `GET /api/settings` returns the whole settings row to any signed-in user, so the IMAP login stays out of it. Admin-only endpoints: `GET/PUT /api/ingest/settings`, `POST /api/ingest/test`, `POST /api/ingest/poll`. The password is AES-256-GCM encrypted with a key derived from `BILLARR_SECRET_KEY` and is never returned; the API reports only `password_set`.
-- **Polling only, no IDLE.** Every `poll_minutes` Billarr fetches up to 50 unseen messages, then marks each as `\Seen` or moves it to `imap_processed_folder`. A message that fails to store stays unseen and is retried next time.
+- **Mail settings live in their own table, `ingest_settings`**, not in `settings`: `GET /api/settings` returns the whole settings row to any signed-in user, so the IMAP login stays out of it. Admin-only endpoints: `GET/PUT /api/ingest/settings`, `POST /api/ingest/test`, `POST /api/ingest/poll`. The password is AES-256-GCM encrypted with a key derived from `BILLKEEP_SECRET_KEY` and is never returned; the API reports only `password_set`.
+- **Polling only, no IDLE.** Every `poll_minutes` Billkeep fetches up to 50 unseen messages, then marks each as `\Seen` or moves it to `imap_processed_folder`. A message that fails to store stays unseen and is retried next time.
 - **States:** a message goes straight to `needs_review` (matched or not) or `error`; "Unmatched" is `needs_review` with no account. `reopen` re-runs an `error` message through the pipeline.
 - **Kinds:** `statement`, `payment`, `past_due`, `unknown`. There is no `noise` kind yet; the user ignores those.
 - **English and Portuguese** phrase lists, money formats (`€1.234,56`, `1,234.56 EUR`, `R$`, `$`, `£`) and dates (`dd/mm/yyyy` when the email is in euros, ISO, "5 January 2027", "5 de janeiro de 2027").
@@ -410,7 +410,7 @@ The model returns JSON (Ollama `format` / Anthropic structured output) that is v
 ### 7.4 Auto-apply
 
 An extraction is auto-applied (no review) only when **all** of these hold:
-- The sender rule is `trusted = 1`. The user turns this on per sender. Billarr suggests it after 3 consecutive extractions from that sender were applied without edits.
+- The sender rule is `trusted = 1`. The user turns this on per sender. Billkeep suggests it after 3 consecutive extractions from that sender were applied without edits.
 - `confidence ≥ 0.9` and all validations passed.
 - Kind is `statement` or `payment`.
 - For statements: no statement already exists for that account with the same `statement_date`.
@@ -420,7 +420,7 @@ Auto-applied items still show in the Inbox under "Applied" with an **Undo** that
 
 ### 7.5 "Statement is ready, log in to view"
 
-When `amount_in_email = false`, Billarr still knows a cycle started. If a due date was found, it creates the cycle bill with `amount = expected_amount`, marked **estimated**, and sends a notification: "Duke Energy statement is ready; amount unknown, tap to enter." If an attachment exists, Phase 4 tries it first.
+When `amount_in_email = false`, Billkeep still knows a cycle started. If a due date was found, it creates the cycle bill with `amount = expected_amount`, marked **estimated**, and sends a notification: "Duke Energy statement is ready; amount unknown, tap to enter." If an attachment exists, Phase 4 tries it first.
 
 ---
 
@@ -451,7 +451,7 @@ A **Reconciliation** report page lists open flags across accounts.
 
 ## 9. Security & privacy
 
-- Secrets (IMAP password, API key, PDF passwords) are encrypted with AES-256-GCM using `BILLARR_SECRET_KEY`. Ingest refuses to start without it and shows a clear error in Settings.
+- Secrets (IMAP password, API key, PDF passwords) are encrypted with AES-256-GCM using `BILLKEEP_SECRET_KEY`. Ingest refuses to start without it and shows a clear error in Settings.
 - Full account numbers are never stored in structured fields; `account_ref` holds the last 4 only. Raw `.eml` files do contain them, so they live under `data/` with mode `0600`.
 - Email HTML is sanitized (`sanitize-html`), rendered in a sandboxed iframe with remote content blocked, so tracking pixels don't fire.
 - Cloud extraction is off by default, needs admin opt-in with an explicit warning, and always applies redaction (§7.2).

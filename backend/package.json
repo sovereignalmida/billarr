@@ -1,5 +1,5 @@
 {
-  "name": "billarr-backend",
+  "name": "billkeep-backend",
   "version": "2.4.1",
   "description": "Self-hosted bill tracking API",
   "main": "server.js",

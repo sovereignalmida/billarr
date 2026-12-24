@@ -20,6 +20,8 @@ const createAuthMiddleware = require('./middleware/auth');
 const { dbGet, dbAll, dbRun } = require('./db');
 const { runMigrations } = require('./db/migrations');
 const { parseCSVLine, escapeCSV } = require('./utils/csv');
+const { brandEnv, legacyOnlyEnv, invalidEnv } = require('./utils/env');
+const { validSecretKey } = require('./utils/secrets');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -64,7 +66,7 @@ app.use('/api', apiLimiter);
 // When JWT_SECRET IS set, this block is skipped entirely — JWT auth handles everything.
 app.use('/api', (req, res, next) => {
   if (process.env.JWT_SECRET) return next(); // JWT mode — skip legacy auth
-  const password = process.env.BILLARR_PASSWORD;
+  const password = brandEnv('PASSWORD');
   if (!password) return next(); // no auth configured at all
 
   // Skip legacy auth for /api/auth/* so the frontend can check auth status
@@ -81,7 +83,7 @@ app.use('/api', (req, res, next) => {
     passBuffer.length === expectedBuffer.length &&
     crypto.timingSafeEqual(passBuffer, expectedBuffer);
   if (match) return next();
-  res.set('WWW-Authenticate', 'Basic realm="Billarr"');
+  res.set('WWW-Authenticate', 'Basic realm="Billkeep"');
   return res.status(401).json({ error: 'Unauthorized' });
 });
 
@@ -132,7 +134,7 @@ app.get('/api/auth/status', async (req, res) => {
     const userCount = await authService.getUserCount().catch(() => 0);
     return res.json({ mode: 'jwt', hasUsers: userCount > 0 });
   }
-  if (process.env.BILLARR_PASSWORD) {
+  if (brandEnv('PASSWORD')) {
     return res.json({ mode: 'legacy' });
   }
   res.json({ mode: 'none' });
@@ -245,7 +247,7 @@ app.get('/api/bills/export', (req, res, next) => requireAdmin(req, res, next), a
     const cols = ['id','vendor','amount','due_date','account_info','payment_method','category','notes','recurring','reminder_days','status','created_at','past_due_amount'];
     const csv = [cols.join(','), ...rows.map(r => cols.map(c => escapeCSV(r[c])).join(','))].join('\n');
     res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', 'attachment; filename="billarr-export.csv"');
+    res.setHeader('Content-Disposition', 'attachment; filename="billkeep-export.csv"');
     res.send(csv);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -314,7 +316,7 @@ app.post('/api/bills/import', (req, res, next) => requireAdmin(req, res, next), 
   const header = parseCSVLine(lines[0]).map(h => h.trim());
   const expected = ['id','vendor','amount','due_date','account_info','payment_method','category','notes','recurring','reminder_days','status','created_at'];
   if (!expected.every(col => header.includes(col))) {
-    return res.status(400).json({ error: 'CSV header does not match expected format. Export a CSV from Billarr to get the correct format.' });
+    return res.status(400).json({ error: 'CSV header does not match expected format. Export a CSV from Billkeep to get the correct format.' });
   }
 
   const rows = lines.slice(1).filter(l => l.trim()).map(l => {
@@ -585,7 +587,7 @@ app.get('/api/backup', (req, res, next) => requireAdmin(req, res, next), async (
     ]);
     const ts = new Date().toISOString().replace(/[:.]/g, '-');
     res.setHeader('Content-Type', 'application/json');
-    res.setHeader('Content-Disposition', `attachment; filename="billarr-backup-${ts}.json"`);
+    res.setHeader('Content-Disposition', `attachment; filename="billkeep-backup-${ts}.json"`);
     res.send(JSON.stringify({ version: 3, exported_at: new Date().toISOString(), bills, accounts, statements, payments, inbound_messages, account_senders }, null, 2));
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -765,13 +767,21 @@ async function main() {
   cycleInterval = setInterval(runCycles, 60 * 60 * 1000);
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`⚓ Billarr API running on port ${PORT}`);
+    console.log(`Billkeep API running on port ${PORT}`);
     if (process.env.JWT_SECRET) {
       console.log('🔐 JWT authentication enabled');
-    } else if (process.env.BILLARR_PASSWORD) {
+    } else if (brandEnv('PASSWORD')) {
       console.log('🔒 Legacy password protection enabled (set JWT_SECRET to upgrade to user accounts)');
     } else {
       console.log('⚠️  No authentication configured');
+    }
+    // The legacy password is ignored under JWT, so don't suggest it is in use.
+    const branded = process.env.JWT_SECRET ? ['SECRET_KEY'] : ['PASSWORD', 'SECRET_KEY'];
+    for (const name of legacyOnlyEnv(branded)) {
+      console.log(`ℹ️  BILLARR_${name} still works; rename it to BILLKEEP_${name} when convenient`);
+    }
+    for (const name of invalidEnv({ SECRET_KEY: validSecretKey })) {
+      console.log(`⚠️  BILLKEEP_${name} is set but invalid (16+ characters needed); it is being ignored`);
     }
   });
 }

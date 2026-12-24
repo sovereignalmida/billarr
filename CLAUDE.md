@@ -1,4 +1,4 @@
-# Billarr — Claude Code instructions
+# Billkeep — Claude Code instructions
 
 ## Second-review gate (standing process, not a one-off ask)
 

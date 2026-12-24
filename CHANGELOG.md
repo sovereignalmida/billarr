@@ -1,11 +1,24 @@
 # Changelog
 
-All notable changes to Billarr will be documented in this file.
+All notable changes to Billkeep (formerly Billarr) will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Changed
+- Renamed from Billarr to **Billkeep**. Existing installs keep working: see
+  "Upgrading from Billarr" in the README.
+  - `BILLKEEP_PASSWORD` and `BILLKEEP_SECRET_KEY` replace the `BILLARR_` names, which are
+    still read as fallbacks. The backend logs a reminder while only an old name is set.
+  - Docker images are published as `billkeep-backend` / `billkeep-frontend` and, for a
+    transition period, under the old `billarr-*` names as well.
+  - The browser's saved login and theme move to `billkeep-*` storage keys on first load and
+    are mirrored to the old keys for now, so nobody is signed out (open tabs and rollbacks
+    included). Logging out clears both.
+  - Export and backup files are now named `billkeep-*`.
+  - Dropped the pirate theme from docs and copy.
 
 ## [2.4.1] - 2026-12-23
 

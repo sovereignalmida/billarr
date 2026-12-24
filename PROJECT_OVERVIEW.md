@@ -1,8 +1,8 @@
-# ⚓ Billarr - Project Overview
+# Billkeep - Project Overview
 
-![Billarr Logo](logo.png)
+![Billkeep Logo](logo.png)
 
-**Never walk the plank of late fees again!** 🏴‍☠️💰
+**Every bill, on time, on your own server.**
 
 ## 🎯 What You've Got
 
@@ -17,7 +17,7 @@ A complete, production-ready bill tracking application with:
 ## 📁 Project Structure
 
 ```
-billarr/
+billkeep/
 ├── logo.png                    # Main logo
 ├── backend/                    # Node.js/Express API
 │   ├── server.js               # Routes; wires services together
@@ -89,7 +89,7 @@ The app features a **clean, modern aesthetic** with:
 
 1. **Navigate to the project**:
    ```bash
-   cd billarr
+   cd billkeep
    ```
 
 2. **Run the start script**:

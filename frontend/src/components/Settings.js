@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import NotificationTest from './NotificationTest';
 import { apiFetch } from '../utils/apiFetch';
+import { TOKEN_KEY, AUTH_KEY } from '../utils/storageKeys';
 import './Settings.css';
 
 // ─── Users panel ─────────────────────────────────────────────────────────────
@@ -196,12 +197,12 @@ const IngestPanel = ({ apiUrl }) => {
     <div className="settings-form">
       {!cfg.secret_key_configured && (
         <div className="import-status import-status-error">
-          Set <code>BILLARR_SECRET_KEY</code> (16+ random characters) in the backend environment and restart. The mailbox
+          Set <code>BILLKEEP_SECRET_KEY</code> (16+ random characters) in the backend environment and restart. The mailbox
           password is encrypted with it.
         </div>
       )}
       <p className="data-action-label">
-        Forward bill emails to a mailbox Billarr can read. New mail lands in the Inbox for you to review; nothing is
+        Forward bill emails to a mailbox Billkeep can read. New mail lands in the Inbox for you to review; nothing is
         applied on its own.
       </p>
       <div className="form-row">
@@ -279,7 +280,7 @@ const IngestPanel = ({ apiUrl }) => {
 // ─── Settings (tabbed) ────────────────────────────────────────────────────────
 
 const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
-  const isJwt = !!localStorage.getItem('billarr-token');
+  const isJwt = !!localStorage.getItem(TOKEN_KEY);
 
   // Build tab list based on what's available for this user
   const tabs = [
@@ -330,8 +331,8 @@ const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
   };
 
   const downloadFromApi = async (path, filename) => {
-    const token = localStorage.getItem('billarr-token');
-    const password = sessionStorage.getItem('billarr-auth');
+    const token = localStorage.getItem(TOKEN_KEY);
+    const password = sessionStorage.getItem(AUTH_KEY);
     const headers = {};
     if (token) headers['Authorization'] = 'Bearer ' + token;
     else if (password) headers['Authorization'] = 'Basic ' + btoa(':' + password);
@@ -346,7 +347,7 @@ const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
 
   const handleBackup = async () => {
     try {
-      await downloadFromApi('/api/backup', `billarr-backup-${new Date().toISOString().split('T')[0]}.json`);
+      await downloadFromApi('/api/backup', `billkeep-backup-${new Date().toISOString().split('T')[0]}.json`);
     } catch (err) {
       setImportStatus({ type: 'error', message: `Backup failed: ${err.message}` });
     }
@@ -354,7 +355,7 @@ const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
 
   const handleExportCSV = async () => {
     try {
-      await downloadFromApi('/api/bills/export', 'billarr-export.csv');
+      await downloadFromApi('/api/bills/export', 'billkeep-export.csv');
     } catch (err) {
       setImportStatus({ type: 'error', message: `Export failed: ${err.message}` });
     }
@@ -366,8 +367,8 @@ const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
     setImportStatus({ type: 'loading', message: 'Importing...' });
     try {
       const text = await file.text();
-      const token = localStorage.getItem('billarr-token');
-      const password = sessionStorage.getItem('billarr-auth');
+      const token = localStorage.getItem(TOKEN_KEY);
+      const password = sessionStorage.getItem(AUTH_KEY);
       const headers = { 'Content-Type': 'text/csv' };
       if (token) headers['Authorization'] = 'Bearer ' + token;
       else if (password) headers['Authorization'] = 'Basic ' + btoa(':' + password);
@@ -474,7 +475,7 @@ const Settings = ({ onClose, apiUrl, isAdmin = true, currentUser = null }) => {
                   <button type="button" className="btn-data-action" onClick={handleExportCSV}>Export CSV</button>
                 </div>
                 <div className="data-action-group">
-                  <p className="data-action-label">Import bills from CSV (Billarr format)</p>
+                  <p className="data-action-label">Import bills from CSV (Billkeep format)</p>
                   <button type="button" className="btn-data-action" onClick={() => fileInputRef.current?.click()}>Import CSV</button>
                   <input ref={fileInputRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={handleImportCSV} />
                 </div>

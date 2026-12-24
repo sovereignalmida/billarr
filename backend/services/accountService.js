@@ -22,11 +22,11 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 const OPEN_SQL = OPEN_STATUSES.map((s) => `'${s}'`).join(',');
 
-// Payments Billarr created itself on "mark paid" or during migration. Undoing
+// Payments Billkeep created itself on "mark paid" or during migration. Undoing
 // "mark paid" removes these; payments the user entered explicitly are kept.
 const AUTO_PAYMENT_SOURCES = ['quick', 'migrated'];
 
-// A cycle that a statement replaced before it came due (e.g. one Billarr
+// A cycle that a statement replaced before it came due (e.g. one Billkeep
 // opened from the expected amount): the statement's new charges stand in for
 // it, so reports must not count its charges as well.
 // A statement bill is the vendor's own number, so it is never "replaced"
@@ -469,7 +469,7 @@ class AccountService {
    * by the vendor yet, so they move onto the new cycle.
    */
   async _startCycle(account, fields, { carry = 'add', statementDate = null } = {}) {
-    // A statement's total covers every open bill. Billarr's own rollover only
+    // A statement's total covers every open bill. Billkeep's own rollover only
     // moves cycles: an unpaid one-off fee stays a separate debt.
     const open = await this._openBills(account.id, { cyclesOnly: !statementDate });
 
@@ -533,7 +533,7 @@ class AccountService {
         );
         paid = row.s;
         // Only cycles already past their due date on the statement date count
-        // as past due; one Billarr opened ahead of time (not yet due) does not.
+        // as past due; one Billkeep opened ahead of time (not yet due) does not.
         if (b.due_date < statementDate) overdueAtStatement += Math.max(0, b.amount - paid);
         else if (b.statement_id) statementsNotDue += Math.max(0, b.amount - paid);
       }
@@ -837,7 +837,7 @@ class AccountService {
       ? await this._openBills(account.id, { cyclesOnly: true }) : [];
     let bill;
     const latestOpen = open[open.length - 1];
-    // 'replace': the typed bill is the same cycle as the open one (e.g. Billarr
+    // 'replace': the typed bill is the same cycle as the open one (e.g. Billkeep
     // opened it from expected_amount and the real bill just arrived).
     // 'new': it's the next cycle, so the open one rolls into it.
     const cycleMode = data.cycle_mode
@@ -905,7 +905,7 @@ class AccountService {
     return this.locked(() => this._markPaid(billId, opts));
   }
 
-  /** Undo "mark paid": remove the payments Billarr created for this bill. */
+  /** Undo "mark paid": remove the payments Billkeep created for this bill. */
   async _unmarkPaid(billId) {
     const rows = await dbAll(
       this.db,
@@ -1020,7 +1020,7 @@ class AccountService {
   }
 
   /**
-   * Delete a cycle. Cycles it had absorbed are reopened; payments Billarr
+   * Delete a cycle. Cycles it had absorbed are reopened; payments Billkeep
    * created for it are removed, while real payments move to the newest
    * reopened cycle (or become unapplied credit).
    */

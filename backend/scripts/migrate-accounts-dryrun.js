@@ -27,7 +27,7 @@ async function main() {
     process.exit(1);
   }
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'billarr-dryrun-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'billkeep-dryrun-'));
   const copy = path.join(dir, 'bills.db');
   fs.copyFileSync(src, copy);
   const db = new sqlite3.Database(copy);
@@ -47,7 +47,7 @@ async function main() {
     const byId = new Map(bills.map((b) => [b.id, b]));
     const acctName = (id) => (accounts.find((a) => a.id === id) || {}).name || '?';
 
-    console.log(`\nBillarr accounts upgrade — dry run of ${src}\n`);
+    console.log(`\nBillkeep accounts upgrade — dry run of ${src}\n`);
     console.log(`${migrated.length} bill(s) → ${accounts.length} account(s); ${paymentCount} paid bill(s) become payment records.\n`);
 
     // Bills the migration itself merged (the absorbing bill existed before the cycle job ran).

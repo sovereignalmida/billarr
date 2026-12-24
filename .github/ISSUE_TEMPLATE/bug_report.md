@@ -1,6 +1,6 @@
 ---
 name: Bug Report
-about: Report a bug to help us improve Billarr
+about: Report a bug to help us improve Billkeep
 title: '[BUG] '
 labels: bug
 assignees: ''
@@ -27,7 +27,7 @@ If applicable, add screenshots.
 - OS: [e.g., Ubuntu 22.04]
 - Docker version: [e.g., 24.0.0]
 - Browser: [e.g., Chrome 120]
-- Billarr version: [e.g., v1.0.0]
+- Billkeep version: [e.g., v1.0.0]
 
 ## 📝 Additional Context
 Any other context about the problem.

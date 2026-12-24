@@ -2,7 +2,7 @@ services:
   backend:
     build:
       context: ./backend
-    container_name: billarr-backend-dev
+    container_name: billkeep-backend-dev
     ports:
       - "3002:3001"
     volumes:
@@ -24,7 +24,7 @@ services:
   frontend:
     build:
       context: ./frontend
-    container_name: billarr-frontend-dev
+    container_name: billkeep-frontend-dev
     ports:
       - "8086:80"
     depends_on:

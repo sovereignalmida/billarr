@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { setAuthToken } from '../utils/apiFetch';
+import { AUTH_KEY, setStored } from '../utils/storageKeys';
 import './Login.css';
 
 /**
  * Login handles three modes passed in via the `mode` prop:
  *   'jwt'    — email + password login against /api/auth/login
  *   'setup'  — first-run: create the initial admin account
- *   'legacy' — single password field (old BILLARR_PASSWORD Basic Auth)
+ *   'legacy' — single password field (old BILLKEEP_PASSWORD / BILLARR_PASSWORD Basic Auth)
  */
 const Login = ({ mode = 'legacy', onLogin }) => {
   const isSetup  = mode === 'setup';
@@ -59,7 +60,7 @@ const Login = ({ mode = 'legacy', onLogin }) => {
         const authHeader = 'Basic ' + btoa(':' + password);
         const res = await fetch('/api/bills', { headers: { Authorization: authHeader } });
         if (res.ok) {
-          sessionStorage.setItem('billarr-auth', password);
+          setStored(sessionStorage, AUTH_KEY, password);
           onLogin(null);
         } else {
           throw new Error('Incorrect password');
@@ -75,7 +76,7 @@ const Login = ({ mode = 'legacy', onLogin }) => {
   return (
     <div className="login-screen">
       <div className="login-card">
-        <img src="/logolong.png" alt="Billarr" className="login-logo-img" />
+        <img src="/logolong.png" alt="Billkeep" className="login-logo-img" />
         {isSetup ? (
           <p className="login-subtitle">Create your admin account to get started</p>
         ) : isJwt ? (

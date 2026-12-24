@@ -1,6 +1,6 @@
 ---
 name: Feature Request
-about: Suggest a feature for Billarr
+about: Suggest a feature for Billkeep
 title: '[FEATURE] '
 labels: enhancement
 assignees: ''
@@ -21,5 +21,5 @@ Any alternative solutions or features you've considered?
 ## 📸 Mockups/Examples
 If applicable, add mockups, screenshots, or examples from other apps.
 
-## 🏴‍☠️ Additional Context
+## Additional Context
 Any other context or information about the feature request.

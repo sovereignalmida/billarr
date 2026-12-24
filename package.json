@@ -1,10 +1,10 @@
 {
-  "name": "billarr",
+  "name": "billkeep",
   "version": "2.4.1",
-  "description": "Self-hosted bill tracking and reminder application for the *arr stack",
+  "description": "Self-hosted bill tracking and reminder application for the self-hosted community",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sovereignalmida/billarr.git"
+    "url": "git+https://github.com/sovereignalmida/billkeep.git"
   },
   "keywords": [
     "bill-tracker",
@@ -19,10 +19,10 @@
     "payment-reminder",
     "homelab"
   ],
-  "author": "Billarr Contributors",
+  "author": "Billkeep Contributors",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/sovereignalmida/billarr/issues"
+    "url": "https://github.com/sovereignalmida/billkeep/issues"
   },
-  "homepage": "https://github.com/sovereignalmida/billarr#readme"
+  "homepage": "https://github.com/sovereignalmida/billkeep#readme"
 }
