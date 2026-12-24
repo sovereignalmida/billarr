@@ -345,3 +345,43 @@ test('changes: price changes, statements and payments after `since`, split payme
   await assert.rejects(svc.reports.getChanges('not a date'), /ISO/);
   await assert.rejects(svc.reports.getChanges(undefined), /ISO/);
 });
+
+test('undo mark paid: removes the payment and the cycle it opened, and refuses once that cycle changed', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-11-25');
+  const { id, account_id } = await newFixedAccount(svc);
+
+  const paid = await svc.bills.markPaid(id); // opens 2027-01-01
+  assert.equal(paid.nextBillCreated, true);
+  assert.ok(paid.nextBillId);
+  await svc.bills.undoMarkPaid(id, paid.id, paid.nextBillId);
+  let bills = await billsOf(db, account_id);
+  assert.deepEqual(bills.map((b) => [b.due_date, b.status, b.amount]), [['2026-12-01', 'pending', 50]]);
+  assert.equal((await dbAll(db, 'SELECT * FROM payments')).length, 0);
+
+  // Only a "mark paid" payment on this bill can be undone this way.
+  await assert.rejects(svc.bills.undoMarkPaid(id, 9999), /not a "mark paid"/);
+
+  // Once the opened cycle has money on it, Undo refuses and changes nothing.
+  const again = await svc.bills.markPaid(id);
+  await svc.accounts.recordPayment(account_id, { amount: 10, paid_on: '2026-11-26', bill_id: again.nextBillId });
+  await assert.rejects(svc.bills.undoMarkPaid(id, again.id, again.nextBillId), /changed since/);
+  bills = await billsOf(db, account_id);
+  assert.deepEqual(bills.map((b) => b.status), ['paid', 'partial']);
+});
+
+test('undo mark paid: an older bill or a one-off fee undoes without touching the newer cycle', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-11-25');
+  const { id, account_id } = await newFixedAccount(svc);
+  // A one-off fee on the same account (dated before the cycle).
+  const { lastID: feeId } = await dbRun(db,
+    `INSERT INTO bills (account_id, vendor, amount, due_date, recurring, status) VALUES (?, 'Netstream', 15, '2026-11-28', 'none', 'pending')`,
+    [account_id]);
+
+  const paid = await svc.bills.markPaid(feeId);
+  assert.equal(paid.nextBillId, null, 'paying a fee opens no cycle');
+  await svc.bills.undoMarkPaid(feeId, paid.id, paid.nextBillId);
+  const bills = await billsOf(db, account_id);
+  assert.deepEqual(bills.map((b) => [b.id, b.status]), [[feeId, 'pending'], [id, 'pending']]);
+});

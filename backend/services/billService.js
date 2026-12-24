@@ -109,6 +109,10 @@ class BillService {
     return this.accounts.markPaid(id, opts);
   }
 
+  undoMarkPaid(id, paymentId, nextBillId) {
+    return this.accounts.undoMarkPaid(id, paymentId, nextBillId);
+  }
+
   // ─── CSV import ────────────────────────────────────────────────────────────
 
   async importRows(rows) {

@@ -769,7 +769,7 @@ class AccountService {
 
     for (const id of touched) await this._refreshBillStatus(id);
     const next = await this._ensureNextCycle(account.id);
-    return { id: rootId, nextBillCreated: !!next };
+    return { id: rootId, nextBillCreated: !!next, nextBillId: next ? next.id : null };
   }
 
   recordPayment(accountId, data) {
@@ -903,6 +903,39 @@ class AccountService {
 
   markPaid(billId, opts) {
     return this.locked(() => this._markPaid(billId, opts));
+  }
+
+  /**
+   * Undo one "Mark paid" (the toast's Undo): delete that payment and, when
+   * paying it opened the next cycle (`nextBillId`, from the pay response),
+   * that cycle too. Refuses (409) once that cycle has money on it or another
+   * cycle followed it, so a late Undo can't leave the ledger in a mixed state.
+   */
+  async _undoMarkPaid(billId, paymentId, nextBillId = null) {
+    const payment = await dbGet(this.db, 'SELECT * FROM payments WHERE id = ?', [paymentId]);
+    if (!payment || payment.split_of || payment.source !== 'quick' || Number(payment.bill_id) !== Number(billId)) {
+      throw new HttpError(400, 'That payment is not a "mark paid" on this bill');
+    }
+    if (nextBillId) {
+      const opened = await dbGet(this.db, 'SELECT * FROM bills WHERE id = ? AND account_id = ?', [nextBillId, payment.account_id]);
+      const latest = await this._latestCycle(payment.account_id);
+      const touched = opened && await dbGet(
+        this.db,
+        `SELECT (SELECT COUNT(*) FROM payments WHERE bill_id = ?) + (SELECT COUNT(*) FROM bills WHERE superseded_by = ?) AS n`,
+        [opened.id, opened.id]
+      );
+      const untouched = opened && latest && latest.id === opened.id && opened.status === 'pending'
+        && !opened.statement_id && touched.n === 0 && opened.created_at >= payment.created_at;
+      if (!untouched) throw new HttpError(409, 'The next bill has changed since, so this payment can no longer be undone here');
+      await this._gcalDelete(decorateBill(opened));
+      await dbRun(this.db, 'DELETE FROM bills WHERE id = ?', [opened.id]);
+    }
+    await this._deletePayment(paymentId);
+    return { undone: true };
+  }
+
+  undoMarkPaid(billId, paymentId, nextBillId) {
+    return this.locked(() => this._undoMarkPaid(billId, paymentId, nextBillId));
   }
 
   /** Undo "mark paid": remove the payments Billkeep created for this bill. */

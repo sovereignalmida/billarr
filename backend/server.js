@@ -275,6 +275,22 @@ app.post('/api/bills/:id/pay', async (req, res) => {
   }
 });
 
+// The toast's Undo after "Mark paid".
+app.post('/api/bills/:id/undo-pay', async (req, res) => {
+  try {
+    const { payment_id: rawPayment, next_bill_id: rawNext } = req.body || {};
+    const paymentId = Number(rawPayment);
+    const nextBillId = rawNext == null ? null : Number(rawNext);
+    if (!Number.isInteger(paymentId) || paymentId <= 0) return res.status(400).json({ error: 'payment_id is required' });
+    if (nextBillId !== null && (!Number.isInteger(nextBillId) || nextBillId <= 0)) {
+      return res.status(400).json({ error: 'next_bill_id must be a bill id' });
+    }
+    res.json({ message: 'Payment undone', ...(await billService.undoMarkPaid(Number(req.params.id), paymentId, nextBillId)) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
 app.post('/api/bills', async (req, res) => {
   const errors = billService.validate(req.body);
   if (errors.length > 0) return res.status(400).json({ errors });
