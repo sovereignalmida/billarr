@@ -1,122 +1,144 @@
 import React, { useState } from 'react';
-import { fmt } from '../utils/dates';
-import { isOpen, balanceOf, statusLabel, displayStatus, todayISO, pastDueLeft } from '../utils/ledger';
+import { MONTH_NAMES, fmt } from '../utils/dates';
+import { pastDueLeft } from '../utils/ledger';
+import { dueState, stateLabel, shownAmount } from '../utils/billState';
+import Money from './Money';
+import './ListView.css';
 
-const INITIAL_FILTER = {
-  status: '', category: '', paymentMethod: '', sortBy: 'due_date', sortDir: 'asc'
-};
+const INITIAL_FILTER = { state: '', category: '', paymentMethod: '', sortBy: 'due_date', sortDir: 'asc' };
 
-const ListView = ({ bills, selectedBill, onBillClick }) => {
+const shortDate = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const monthPrefix = (y, m) => `${y}-${String(m + 1).padStart(2, '0')}`;
+
+/**
+ * The month's bills as rows, grouped by what needs you (DESIGN.md: Layout).
+ * In the current month: Needs attention (overdue from any month, plus
+ * anything due within 7 days), Later in the month, Paid. Other months:
+ * Open and Paid.
+ */
+const ListView = ({ bills, year, month, todayStr, isCurrentMonth, selectedBill, onBillClick }) => {
   const [filter, setFilter] = useState(INITIAL_FILTER);
+  const setField = (field, value) => setFilter((f) => ({ ...f, [field]: value }));
+  const hasActiveFilter = filter.state || filter.category || filter.paymentMethod;
 
-  const setField = (field, value) => setFilter(f => ({ ...f, [field]: value }));
-  const hasActiveFilter = filter.status || filter.category || filter.paymentMethod;
+  const prefix = monthPrefix(year, month);
+  const showRolled = filter.state === 'rolled_over';
+  const matches = (b) => (!filter.state || dueState(b, todayStr) === filter.state)
+    && (!filter.category || b.category === filter.category)
+    && (!filter.paymentMethod || b.payment_method === filter.paymentMethod)
+    && (showRolled || b.status !== 'rolled_over');
 
-  const today = todayISO();
-  const filtered = bills
-    // Rolled-over bills are folded into a newer bill; only show them on request.
-    .filter(b => filter.status === 'rolled_over' || b.status !== 'rolled_over')
-    .filter(b => !filter.status      || displayStatus(b, today) === filter.status)
-    .filter(b => !filter.category    || b.category        === filter.category)
-    .filter(b => !filter.paymentMethod || b.payment_method === filter.paymentMethod)
-    .sort((a, b) => {
-      let av = a[filter.sortBy], bv = b[filter.sortBy];
-      if (filter.sortBy === 'amount') { av = Number(av); bv = Number(bv); }
-      if (av < bv) return filter.sortDir === 'asc' ? -1 : 1;
-      if (av > bv) return filter.sortDir === 'asc' ?  1 : -1;
-      return 0;
-    });
+  const sorter = (a, b) => {
+    let av = a[filter.sortBy];
+    let bv = b[filter.sortBy];
+    if (filter.sortBy === 'amount') { av = shownAmount(a); bv = shownAmount(b); }
+    if (filter.sortBy === 'vendor') { av = String(av).toLowerCase(); bv = String(bv).toLowerCase(); }
+    if (av < bv) return filter.sortDir === 'asc' ? -1 : 1;
+    if (av > bv) return filter.sortDir === 'asc' ? 1 : -1;
+    return 0;
+  };
+
+  const inMonth = bills.filter((b) => b.due_date.startsWith(prefix) && matches(b));
+  const groups = [];
+  if (isCurrentMonth) {
+    // Overdue and due-soon bills from any month belong here: they need you now.
+    const attention = bills.filter((b) => matches(b) && ['overdue', 'due-soon'].includes(dueState(b, todayStr)));
+    const ids = new Set(attention.map((b) => b.id));
+    groups.push(['Needs attention', attention]);
+    groups.push([`Later in ${MONTH_NAMES[month]}`, inMonth.filter((b) => !ids.has(b.id) && dueState(b, todayStr) === 'upcoming')]);
+    groups.push(['Paid', inMonth.filter((b) => !ids.has(b.id) && ['paid', 'rolled_over'].includes(dueState(b, todayStr)))]);
+  } else {
+    groups.push(['Open', inMonth.filter((b) => !['paid', 'rolled_over'].includes(dueState(b, todayStr)))]);
+    groups.push(['Paid', inMonth.filter((b) => ['paid', 'rolled_over'].includes(dueState(b, todayStr)))]);
+  }
+  const shownGroups = groups.map(([title, rows]) => [title, [...rows].sort(sorter)]).filter(([, rows]) => rows.length > 0);
 
   const uniqueSorted = (arr) => [...new Set(arr.filter(Boolean))].sort();
 
   return (
     <div className="list-view">
       <div className="list-filters">
-        <select value={filter.status} onChange={e => setField('status', e.target.value)}>
-          <option value="">All Statuses</option>
-          <option value="pending">Pending</option>
-          <option value="paid">Paid</option>
+        <select value={filter.state} onChange={(e) => setField('state', e.target.value)} aria-label="Status">
+          <option value="">All statuses</option>
           <option value="overdue">Overdue</option>
-          <option value="partial">Partly paid</option>
+          <option value="due-soon">Due soon</option>
+          <option value="upcoming">Upcoming</option>
+          <option value="paid">Paid</option>
           <option value="rolled_over">Rolled over</option>
         </select>
-
-        <select value={filter.category} onChange={e => setField('category', e.target.value)}>
-          <option value="">All Categories</option>
-          {uniqueSorted(bills.map(b => b.category)).map(c => (
-            <option key={c} value={c}>{c}</option>
-          ))}
+        <select value={filter.category} onChange={(e) => setField('category', e.target.value)} aria-label="Category">
+          <option value="">All categories</option>
+          {uniqueSorted(bills.map((b) => b.category)).map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
-
-        <select value={filter.paymentMethod} onChange={e => setField('paymentMethod', e.target.value)}>
-          <option value="">All Payment Methods</option>
-          {uniqueSorted(bills.map(b => b.payment_method)).map(m => (
-            <option key={m} value={m}>{m}</option>
-          ))}
+        <select value={filter.paymentMethod} onChange={(e) => setField('paymentMethod', e.target.value)} aria-label="Payment method">
+          <option value="">All payment methods</option>
+          {uniqueSorted(bills.map((b) => b.payment_method)).map((m) => <option key={m} value={m}>{m}</option>)}
         </select>
-
         <select
           value={`${filter.sortBy}:${filter.sortDir}`}
-          onChange={e => {
-            const [sortBy, sortDir] = e.target.value.split(':');
-            setFilter(f => ({ ...f, sortBy, sortDir }));
-          }}
+          onChange={(e) => { const [sortBy, sortDir] = e.target.value.split(':'); setFilter((f) => ({ ...f, sortBy, sortDir })); }}
+          aria-label="Sort"
         >
-          <option value="due_date:asc">Due Date ↑</option>
-          <option value="due_date:desc">Due Date ↓</option>
-          <option value="amount:asc">Amount ↑</option>
-          <option value="amount:desc">Amount ↓</option>
+          <option value="due_date:asc">Due date, soonest first</option>
+          <option value="due_date:desc">Due date, latest first</option>
+          <option value="amount:desc">Amount, largest first</option>
+          <option value="amount:asc">Amount, smallest first</option>
           <option value="vendor:asc">Vendor A–Z</option>
           <option value="vendor:desc">Vendor Z–A</option>
         </select>
-
         {hasActiveFilter && (
-          <button
-            className="btn-clear-filters"
-            onClick={() => setFilter(f => ({ ...f, status: '', category: '', paymentMethod: '' }))}
-          >
+          <button className="btn-clear-filters" onClick={() => setFilter((f) => ({ ...f, state: '', category: '', paymentMethod: '' }))}>
             Clear filters
           </button>
         )}
       </div>
 
-      {filtered.length === 0 ? (
+      {shownGroups.length === 0 ? (
         <div className="empty-state">
-          <p>{bills.length === 0 ? 'No bills yet. Create your first one!' : 'No bills match the current filters.'}</p>
+          <p>
+            {bills.length === 0
+              ? 'No bills yet. Add your first one, or forward a bill email to your Billkeep mailbox.'
+              : hasActiveFilter ? 'No bills match these filters.' : `No bills in ${MONTH_NAMES[month]}.`}
+          </p>
         </div>
       ) : (
-        <div className="bills-list">
-          {filtered.map(bill => (
-            <div
-              key={bill.id}
-              className={`bill-card ${selectedBill?.id === bill.id ? 'selected' : ''}`}
-              onClick={() => onBillClick(bill)}
-            >
-              <div className="bill-card-header">
-                <h3>{bill.vendor}</h3>
-                {bill.on_hold && <span className="status-badge on-hold">on hold</span>}
-                {bill.snoozed_until && bill.snoozed_until >= today && (
-                  <span className="status-badge snoozed" title={`Snoozed until ${bill.snoozed_until}`}>😴 snoozed</span>
-                )}
-                <span className={`status-badge ${displayStatus(bill, today)}`}>{statusLabel(displayStatus(bill, today))}</span>
-              </div>
-              <div className="bill-card-body">
-                <p className="amount">
-                  {fmt(isOpen(bill) ? balanceOf(bill) : bill.amount)}
-                  {pastDueLeft(bill) > 0.005 && (
-                    <span className="pastdue-chip">{fmt(pastDueLeft(bill))} past due</span>
-                  )}
-                </p>
-                <p className="due-date">Due: {new Date(bill.due_date + 'T00:00:00').toLocaleDateString()}</p>
-                {bill.category       && <span className="category-tag">{bill.category}</span>}
-                {bill.payment_method && <span className="category-tag">{bill.payment_method}</span>}
-              </div>
-            </div>
+        <div className="ledger-rows">
+          {shownGroups.map(([title, rows]) => (
+            <section key={title} className="ledger-group" aria-label={title}>
+              <h3 className="ledger-group-title">{title}</h3>
+              {rows.map((bill) => <BillRow key={bill.id} bill={bill} todayStr={todayStr} selected={selectedBill?.id === bill.id} onClick={() => onBillClick(bill)} />)}
+            </section>
           ))}
         </div>
       )}
     </div>
   );
 };
+
+function BillRow({ bill, todayStr, selected, onClick }) {
+  const state = dueState(bill, todayStr);
+  const pastDue = pastDueLeft(bill);
+  const details = [
+    bill.category,
+    bill.payment_method,
+    pastDue > 0.005 ? `includes ${fmt(pastDue)} past due` : null,
+    bill.on_hold ? 'on hold' : null,
+    bill.snoozed_until && bill.snoozed_until >= todayStr ? `snoozed until ${shortDate(bill.snoozed_until)}` : null,
+  ].filter(Boolean);
+
+  return (
+    <button type="button" className={`ledger-row ${state} ${selected ? 'selected' : ''}`} onClick={onClick}>
+      <span className="ledger-row-date">{shortDate(bill.due_date)}</span>
+      <span className="ledger-row-name">
+        {bill.vendor}
+        {details.length > 0 && <small>{details.join(' · ')}</small>}
+      </span>
+      <span className={`ledger-state ${state}`}>
+        {state === 'paid' ? <><span className="tick" aria-hidden="true">✓</span> Paid</> : <><i aria-hidden="true" />{stateLabel(bill, todayStr)}</>}
+      </span>
+      <span className="ledger-row-amount"><Money value={shownAmount(bill)} /></span>
+    </button>
+  );
+}
 
 export default ListView;

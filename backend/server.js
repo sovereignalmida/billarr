@@ -660,6 +660,15 @@ app.get('/api/reports/trends', async (req, res) => {
   }
 });
 
+// What changed since the client's last visit (Bills screen). ?since=<ISO date-time>
+app.get('/api/changes', async (req, res) => {
+  try {
+    res.json(await reportService.getChanges(req.query.since));
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
 // Settings ────────────────────────────────────────────────────────────────────
 
 app.get('/api/settings', async (req, res) => {
