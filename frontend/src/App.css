@@ -2,6 +2,7 @@
    variables; never hard-code colors. The --color-* names are kept from the
    old theme so every component picks up the new values. */
 :root {
+  color-scheme: light;
   --font-sans: 'Geist Variable', 'Geist', ui-sans-serif, sans-serif;
   --font-serif: 'Instrument Serif', Georgia, serif;
   --font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, monospace;
@@ -58,6 +59,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark; /* native checkboxes, selects, date pickers, scrollbars */
   --color-bg: #151614;          /* charcoal */
   --color-surface: #1C1D1B;
   --color-raised: #242522;
