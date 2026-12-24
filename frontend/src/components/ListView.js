@@ -110,7 +110,7 @@ const ListView = ({ bills, year, month, todayStr, isCurrentMonth, selectedBill, 
         <div className="ledger-rows">
           {shownGroups.map(([title, rows]) => (
             <section key={title} className="ledger-group" aria-label={title}>
-              <h3 className="ledger-group-title">{title}</h3>
+              <h2 className="ledger-group-title">{title}</h2>
               {rows.map((bill) => <BillRow key={bill.id} bill={bill} todayStr={todayStr} selected={selectedBill?.id === bill.id} onClick={() => onBillClick(bill)} />)}
             </section>
           ))}
