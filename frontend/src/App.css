@@ -348,7 +348,7 @@ input[type="radio"] {
   input[type="number"],
   input[type="date"],
   input:not([type]) {
-    min-height: 40px;
+    min-height: 44px;
   }
 }
 
@@ -873,4 +873,27 @@ input[type="radio"] {
   margin-left: 5px;
   font-size: 11.5px;
   color: var(--color-text-muted);
+}
+
+/* Phones: every tap target at least 44px (DESIGN.md: Spacing). */
+@media (max-width: 640px) {
+  .icon-btn,
+  .close-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .segmented button {
+    height: 42px; /* 44px with its border, level with the 44px buttons */
+    padding: 0 14px;
+  }
+
+  .tab {
+    height: 44px;
+  }
+
+  .tl-delete {
+    width: 44px;
+    height: 44px;
+  }
 }
