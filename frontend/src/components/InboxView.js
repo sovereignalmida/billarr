@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { apiFetch, authHeaders } from '../utils/apiFetch';
+import { Paperclip, Upload } from 'lucide-react';
 import { fmt } from '../utils/dates';
 import { PaymentForm, StatementForm } from './AccountForms';
 import './InboxView.css';
@@ -88,9 +89,9 @@ function MessageDetail({ id, accounts, onDone, onAuthError }) {
           {msg.original_from && <span className="inbox-pill">forwarded by {msg.from_address}</span>}
           <span>{received(msg.received_at)}</span>
           {msg.kind && <span className={`inbox-pill kind-${msg.kind}`}>{KIND_LABEL[msg.kind] || msg.kind}</span>}
-          {msg.has_attachments ? <span className="inbox-pill">📎 attachment</span> : null}
+          {msg.has_attachments ? <span className="inbox-pill"><Paperclip size={12} strokeWidth={1.5} aria-hidden="true" /> Attachment</span> : null}
         </div>
-        {msg.error && <div className="ledger-error">{msg.error}</div>}
+        {msg.error && <div className="notice error inbox-msg-error">{msg.error}</div>}
       </div>
 
       <div className="inbox-detail-body">
@@ -116,7 +117,7 @@ function MessageDetail({ id, accounts, onDone, onAuthError }) {
         </div>
 
         <div className="inbox-actions">
-          {error && <div className="ledger-error">{error}</div>}
+          {error && <div className="notice error">{error}</div>}
 
           {msg.state === 'applied' && (
             <p className="inbox-note">
@@ -151,14 +152,14 @@ function MessageDetail({ id, accounts, onDone, onAuthError }) {
                 {msg.account_id ? <small>Matched automatically. Change it if this is wrong.</small> : null}
               </div>
 
-              <div className="inbox-type" role="radiogroup" aria-label="Apply as">
+              <div className="segmented inbox-type" role="radiogroup" aria-label="Apply as">
                 {['statement', 'payment', 'past_due'].map((t) => (
                   <button
                     key={t}
                     type="button"
                     role="radio"
                     aria-checked={type === t}
-                    className={`view-toggle ${type === t ? 'active' : ''}`}
+                    className={type === t ? 'on' : ''}
                     onClick={() => setType(t)}
                   >{t === 'statement' ? 'Bill / statement' : t === 'payment' ? 'Payment' : 'Past-due notice'}</button>
                 ))}
@@ -306,33 +307,44 @@ const InboxView = ({ onAuthError, onChanged, refreshKey }) => {
 
   return (
     <div className="inbox-view">
-      <div className="inbox-header">
+      <header className="page-head">
         <div>
-          <h2>Inbox</h2>
-          <p className="muted">Bill emails waiting for you. Nothing changes a balance until you apply it.</p>
+          <h1 className="page-title">Inbox</h1>
+          <p className="page-sub">Bill emails waiting for you. Nothing changes a balance until you apply it.</p>
         </div>
-        <div className="inbox-header-actions">
-          <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()}>Upload .eml</button>
+        <div className="page-actions">
+          <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()}>
+            <Upload size={14} strokeWidth={1.5} /> Upload .eml
+          </button>
           <input ref={fileRef} type="file" accept=".eml,message/rfc822" multiple style={{ display: 'none' }} onChange={upload} />
         </div>
-      </div>
+      </header>
 
-      <div className="inbox-tabs" role="tablist">
+      <div className="tabs inbox-tabs" role="tablist">
         {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             role="tab"
             aria-selected={tab === t.id}
-            className={`settings-tab ${tab === t.id ? 'active' : ''}`}
+            className={`tab ${tab === t.id ? 'active' : ''}`}
             onClick={() => setTab(t.id)}
           >{t.label}</button>
         ))}
       </div>
 
-      {error && <div className="ledger-error">{error}</div>}
-      {notice && <div className="inbox-notice">{notice}</div>}
+      {error && <div className="notice error inbox-banner">{error}</div>}
+      {notice && <div className="notice ok inbox-banner" role="status">{notice}</div>}
 
+      {messages && messages.length === 0 ? (
+        <div className="panel inbox-none">
+          <p className="empty-state">
+            {tab === 'needs_review'
+              ? 'Nothing to review. Forward bill emails to your Billkeep mailbox, or upload a saved .eml.'
+              : 'Nothing here.'}
+          </p>
+        </div>
+      ) : (
       <div className="inbox-layout">
         <ul className="inbox-list" aria-label="Messages">
           {messages === null && <li className="inbox-empty">Loading…</li>}
@@ -358,7 +370,7 @@ const InboxView = ({ onAuthError, onChanged, refreshKey }) => {
                 <span className="inbox-row-tags">
                   {!m.account_id && m.state === 'needs_review' && <span className="inbox-pill warn">Unmatched</span>}
                   {m.kind && <span className={`inbox-pill kind-${m.kind}`}>{KIND_LABEL[m.kind] || m.kind}</span>}
-                  {m.suggestion?.amount != null && <span className="inbox-pill">{fmt(m.suggestion.amount)}</span>}
+                  {m.suggestion?.amount != null && <span className="inbox-pill amount">{fmt(m.suggestion.amount)}</span>}
                   {m.suggestion?.due_date && <span className="inbox-pill">due {m.suggestion.due_date}</span>}
                 </span>
               </button>
@@ -376,6 +388,7 @@ const InboxView = ({ onAuthError, onChanged, refreshKey }) => {
           <div className="inbox-detail inbox-empty">Select an email to review it.</div>
         )}
       </div>
+      )}
     </div>
   );
 };

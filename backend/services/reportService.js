@@ -219,6 +219,74 @@ class ReportService {
       monthly_equivalent: r.amount == null ? null : monthlyEquivalent(r.amount, r.recurring),
     }));
   }
+
+  // ─── Changes since a moment ──────────────────────────────────────────────
+  // Feeds "Changed since your last visit" on the Bills screen: price changes,
+  // new statements and recorded payments after `since` (an ISO timestamp).
+  // Read-only, same data every signed-in user already sees.
+
+  /**
+   * What changed in (since, until): `until` (optional) is the start of the
+   * caller's session, so this session's own activity can't push older,
+   * previous-visit changes past the row limits.
+   */
+  async getChanges(since, until) {
+    const ts = toSqliteUtc(since);
+    if (!ts) throw Object.assign(new Error('since must be an ISO date-time'), { status: 400 });
+    const end = until == null || until === '' ? '9999-12-31 23:59:59' : toSqliteUtc(until);
+    if (!end) throw Object.assign(new Error('until must be an ISO date-time'), { status: 400 });
+    const [prices, statements, payments] = await Promise.all([
+      dbAll(
+        this.db,
+        `SELECT h.id, h.bill_id, b.vendor, h.old_amount, h.new_amount, h.changed_at AS at
+         FROM bill_amount_history h JOIN bills b ON b.id = h.bill_id
+         WHERE h.changed_at > ? AND h.changed_at < ? ORDER BY h.changed_at DESC LIMIT 21`,
+        [ts, end]
+      ),
+      dbAll(
+        this.db,
+        `SELECT s.id, s.account_id, a.name AS vendor, s.total_due, s.due_date, s.source,
+                s.inbound_message_id IS NOT NULL AS from_email, s.created_at AS at
+         FROM statements s JOIN accounts a ON a.id = s.account_id
+         WHERE s.created_at > ? AND s.created_at < ? ORDER BY s.created_at DESC LIMIT 21`,
+        [ts, end]
+      ),
+      // A split payment is one payment: group its rows under the root.
+      dbAll(
+        this.db,
+        `SELECT COALESCE(p.split_of, p.id) AS id, p.account_id, a.name AS vendor, SUM(p.amount) AS amount,
+                MIN(p.paid_on) AS paid_on, MAX(p.inbound_message_id IS NOT NULL) AS from_email,
+                MIN(p.created_at) AS at
+         FROM payments p JOIN accounts a ON a.id = p.account_id
+         WHERE COALESCE(p.split_of, p.id) IN (SELECT id FROM payments WHERE split_of IS NULL AND created_at > ? AND created_at < ?)
+         GROUP BY COALESCE(p.split_of, p.id)
+         ORDER BY at DESC LIMIT 21`,
+        [ts, end]
+      ),
+    ]);
+    // Each part asks for one row more than it keeps, to know whether it was cut short.
+    const truncated = [prices, statements, payments].some((rows) => rows.length > 20);
+    [prices, statements, payments].forEach((rows) => rows.splice(20));
+    const iso = (at) => `${String(at).replace(' ', 'T')}Z`;
+    const items = [
+      ...prices.map((r) => ({ type: 'price', id: `price-${r.id}`, bill_id: r.bill_id, vendor: r.vendor,
+        old_amount: r.old_amount, new_amount: r.new_amount, at: iso(r.at) })),
+      ...statements.map((r) => ({ type: 'statement', id: `statement-${r.id}`, account_id: r.account_id, vendor: r.vendor,
+        amount: r.total_due, due_date: r.due_date, from_email: !!r.from_email, at: iso(r.at) })),
+      ...payments.map((r) => ({ type: 'payment', id: `payment-${r.id}`, account_id: r.account_id, vendor: r.vendor,
+        amount: Math.round(r.amount * 100) / 100, paid_on: r.paid_on, from_email: !!r.from_email, at: iso(r.at) })),
+    ];
+    items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+    return { since: iso(ts), items: items.slice(0, 30), truncated: truncated || items.length > 30 };
+  }
+}
+
+/** ISO date-time → SQLite CURRENT_TIMESTAMP format (UTC, "YYYY-MM-DD HH:MM:SS"), or null. */
+function toSqliteUtc(value) {
+  if (typeof value !== 'string' || value.length > 40) return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString().slice(0, 19).replace('T', ' ');
 }
 
 module.exports = ReportService;

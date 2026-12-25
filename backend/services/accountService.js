@@ -13,6 +13,7 @@
  * with `_` assume the lock is already held and must not take it again.
  */
 
+const crypto = require('crypto');
 const { dbGet, dbAll, dbRun } = require('../db');
 const { OPEN_STATUSES, VALID_RECURRING, BILLING_MODES, EPSILON, ROLLOVER_LEAD_DAYS } = require('../constants');
 const { nextDueDateStr, todayStr, addDaysStr, isValidDateStr, dayOfMonth, isMonthEnd } = require('../utils/dates');
@@ -65,6 +66,18 @@ class HttpError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+/**
+ * Fingerprint of a bill row, for "has this changed since?" checks. Leaves out
+ * columns the app writes on its own (calendar sync, reminders) so a calendar
+ * event or a sent reminder doesn't count as a user's edit.
+ */
+const VERSION_IGNORED = new Set(['calendar_event_id', 'last_notified_at']);
+function billVersion(row) {
+  if (!row) return null;
+  const fields = Object.keys(row).filter((k) => !VERSION_IGNORED.has(k)).sort().map((k) => [k, row[k]]);
+  return crypto.createHash('sha256').update(JSON.stringify(fields)).digest('hex').slice(0, 32);
 }
 
 class AccountService {
@@ -769,7 +782,8 @@ class AccountService {
 
     for (const id of touched) await this._refreshBillStatus(id);
     const next = await this._ensureNextCycle(account.id);
-    return { id: rootId, nextBillCreated: !!next };
+    const nextBillVersion = next ? billVersion(await dbGet(this.db, 'SELECT * FROM bills WHERE id = ?', [next.id])) : null;
+    return { id: rootId, nextBillCreated: !!next, nextBillId: next ? next.id : null, nextBillVersion };
   }
 
   recordPayment(accountId, data) {
@@ -903,6 +917,43 @@ class AccountService {
 
   markPaid(billId, opts) {
     return this.locked(() => this._markPaid(billId, opts));
+  }
+
+  /**
+   * Undo one "Mark paid" (the toast's Undo): delete that payment and, when
+   * paying it opened the next cycle (`nextBillId`, from the pay response),
+   * that cycle too. Refuses (409) once that cycle has money on it or another
+   * cycle followed it, so a late Undo can't leave the ledger in a mixed state.
+   * `nextBillVersion` (also from the pay response) is that cycle's fingerprint
+   * as it was opened: any edit since (amount, due date, notes...) changes it,
+   * and Undo refuses rather than delete someone's edit.
+   */
+  async _undoMarkPaid(billId, paymentId, nextBillId = null, nextBillVersion = null) {
+    const payment = await dbGet(this.db, 'SELECT * FROM payments WHERE id = ?', [paymentId]);
+    if (!payment || payment.split_of || payment.source !== 'quick' || Number(payment.bill_id) !== Number(billId)) {
+      throw new HttpError(400, 'That payment is not a "mark paid" on this bill');
+    }
+    if (nextBillId) {
+      const opened = await dbGet(this.db, 'SELECT * FROM bills WHERE id = ? AND account_id = ?', [nextBillId, payment.account_id]);
+      const latest = await this._latestCycle(payment.account_id);
+      const touched = opened && await dbGet(
+        this.db,
+        `SELECT (SELECT COUNT(*) FROM payments WHERE bill_id = ?) + (SELECT COUNT(*) FROM bills WHERE superseded_by = ?) AS n`,
+        [opened.id, opened.id]
+      );
+      const untouched = opened && latest && latest.id === opened.id && opened.status === 'pending'
+        && !opened.statement_id && touched.n === 0 && opened.created_at >= payment.created_at
+        && !!nextBillVersion && billVersion(opened) === nextBillVersion;
+      if (!untouched) throw new HttpError(409, 'The next bill has changed since, so this payment can no longer be undone here');
+      await this._gcalDelete(decorateBill(opened));
+      await dbRun(this.db, 'DELETE FROM bills WHERE id = ?', [opened.id]);
+    }
+    await this._deletePayment(paymentId);
+    return { undone: true };
+  }
+
+  undoMarkPaid(billId, paymentId, nextBillId, nextBillVersion) {
+    return this.locked(() => this._undoMarkPaid(billId, paymentId, nextBillId, nextBillVersion));
   }
 
   /** Undo "mark paid": remove the payments Billkeep created for this bill. */

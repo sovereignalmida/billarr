@@ -33,11 +33,11 @@ export function PaymentForm({ account, defaultAmount, billId, onSubmit, onCancel
       <h4>Record a payment</h4>
       <div className="form-row">
         <div className="form-group">
-          <label htmlFor={`${uid}-f1`}>Amount *</label>
+          <label htmlFor={`${uid}-f1`}>Amount</label>
           <input id={`${uid}-f1`} type="number" step="0.01" min="0.01" required value={form.amount} onChange={set('amount')} autoFocus />
         </div>
         <div className="form-group">
-          <label htmlFor={`${uid}-f2`}>Paid on *</label>
+          <label htmlFor={`${uid}-f2`}>Paid on</label>
           <input id={`${uid}-f2`} type="date" required value={form.paid_on} onChange={set('paid_on')} />
         </div>
       </div>
@@ -94,17 +94,17 @@ export function StatementForm({ onSubmit, onCancel, busy, initial = {}, submitLa
       <h4>New statement</h4>
       <div className="form-row">
         <div className="form-group">
-          <label htmlFor={`${uid}-f6`}>Statement date *</label>
+          <label htmlFor={`${uid}-f6`}>Statement date</label>
           <input id={`${uid}-f6`} type="date" required value={form.statement_date} onChange={set('statement_date')} />
         </div>
         <div className="form-group">
-          <label htmlFor={`${uid}-f7`}>Due date *</label>
+          <label htmlFor={`${uid}-f7`}>Due date</label>
           <input id={`${uid}-f7`} type="date" required value={form.due_date} onChange={set('due_date')} />
         </div>
       </div>
       <div className="form-row">
         <div className="form-group">
-          <label htmlFor={`${uid}-f8`}>Total amount due *</label>
+          <label htmlFor={`${uid}-f8`}>Total amount due</label>
           <input id={`${uid}-f8`} type="number" step="0.01" required value={form.total_due} onChange={set('total_due')} />
           <small>The full amount on the statement, including anything past due.</small>
         </div>
@@ -126,7 +126,7 @@ export function StatementForm({ onSubmit, onCancel, busy, initial = {}, submitLa
           </div>
         </>
       ) : (
-        <button type="button" className="link-btn" onClick={() => setMore(true)}>+ More statement fields</button>
+        <button type="button" className="link-btn" onClick={() => setMore(true)}>More statement fields</button>
       )}
       <p className="ledger-hint">
         This replaces the account's open bill with the statement total, so any unpaid balance isn't counted twice.
@@ -173,7 +173,7 @@ export function AccountSettingsForm({ account, onSubmit, onCancel, busy, isNew =
       <h4>{isNew ? 'New account' : 'Account settings'}</h4>
       <div className="form-row">
         <div className="form-group">
-          <label htmlFor={`${uid}-f9`}>Name *</label>
+          <label htmlFor={`${uid}-f9`}>Name</label>
           <input id={`${uid}-f9`} type="text" required value={form.name} onChange={set('name')} autoFocus={isNew} />
         </div>
         <div className="form-group">

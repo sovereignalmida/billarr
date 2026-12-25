@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../utils/apiFetch';
 import { fmt, formatDueDate } from '../utils/dates';
@@ -165,14 +166,14 @@ const BillForm = ({ bill, onSave, onCancel }) => {
     <div className="modal-overlay" onClick={onCancel}>
       <div className="modal-content" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>{bill ? 'Edit Bill' : 'New Bill'}</h2>
-          <button className="close-btn" onClick={onCancel}>×</button>
+          <h2>{bill ? 'Edit bill' : 'New bill'}</h2>
+          <button className="close-btn" onClick={onCancel} aria-label="Close"><X size={16} strokeWidth={1.5} /></button>
         </div>
 
         <form onSubmit={handleSubmit} className="bill-form">
           <div className="form-row">
             <div className="form-group">
-              <label>Vendor *</label>
+              <label>Vendor</label>
               <input
                 type="text"
                 name="vendor"
@@ -189,7 +190,7 @@ const BillForm = ({ bill, onSave, onCancel }) => {
             </div>
 
             <div className="form-group">
-              <label>Amount *</label>
+              <label>Amount</label>
               <input
                 type="number"
                 name="amount"
@@ -205,7 +206,7 @@ const BillForm = ({ bill, onSave, onCancel }) => {
 
           <div className="form-row">
             <div className="form-group">
-              <label>Due Date *</label>
+              <label>Due date</label>
               <input
                 type="date"
                 name="due_date"
@@ -219,11 +220,11 @@ const BillForm = ({ bill, onSave, onCancel }) => {
               <label>Category</label>
               {!addingCategory ? (
                 <select name="category" value={formData.category} onChange={handleChange}>
-                  <option value="">Select category</option>
+                  <option value="">No category</option>
                   {categories.map(cat => (
                     <option key={cat.id} value={cat.name}>{cat.name}</option>
                   ))}
-                  <option value="__new__">+ Add new category...</option>
+                  <option value="__new__">New category…</option>
                 </select>
               ) : (
                 <div className="category-add-row">
@@ -235,8 +236,8 @@ const BillForm = ({ bill, onSave, onCancel }) => {
                     onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), handleAddCategory())}
                     placeholder="New category name"
                   />
-                  <button type="button" onClick={handleAddCategory}>Add</button>
-                  <button type="button" onClick={() => { setAddingCategory(false); setNewCategoryName(''); }}>✕</button>
+                  <button type="button" className="btn-secondary" onClick={handleAddCategory}>Add</button>
+                  <button type="button" className="icon-btn" aria-label="Cancel" onClick={() => { setAddingCategory(false); setNewCategoryName(''); }}><X size={15} strokeWidth={1.5} /></button>
                 </div>
               )}
             </div>
@@ -244,14 +245,14 @@ const BillForm = ({ bill, onSave, onCancel }) => {
 
           <div className="form-row">
             <div className="form-group">
-              <label>Payment Method</label>
+              <label>Payment method</label>
               {!addingPaymentMethod ? (
                 <select name="payment_method" value={formData.payment_method} onChange={handleChange}>
-                  <option value="">Select payment method</option>
+                  <option value="">None</option>
                   {paymentMethods.map(pm => (
                     <option key={pm.id} value={pm.name}>{pm.name}</option>
                   ))}
-                  <option value="__new__">+ Add new method...</option>
+                  <option value="__new__">New payment method…</option>
                 </select>
               ) : (
                 <div className="category-add-row">
@@ -263,8 +264,8 @@ const BillForm = ({ bill, onSave, onCancel }) => {
                     onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), handleAddPaymentMethod())}
                     placeholder="New payment method"
                   />
-                  <button type="button" onClick={handleAddPaymentMethod}>Add</button>
-                  <button type="button" onClick={() => { setAddingPaymentMethod(false); setNewPaymentMethodName(''); }}>✕</button>
+                  <button type="button" className="btn-secondary" onClick={handleAddPaymentMethod}>Add</button>
+                  <button type="button" className="icon-btn" aria-label="Cancel" onClick={() => { setAddingPaymentMethod(false); setNewPaymentMethodName(''); }}><X size={15} strokeWidth={1.5} /></button>
                 </div>
               )}
             </div>
@@ -272,11 +273,11 @@ const BillForm = ({ bill, onSave, onCancel }) => {
             <div className="form-group">
               <label>Recurring</label>
               <select name="recurring" value={formData.recurring} onChange={handleChange}>
-                <option value="none">None</option>
+                <option value="none">Doesn't repeat</option>
                 <option value="weekly">Weekly</option>
                 <option value="monthly">Monthly</option>
                 <option value="quarterly">Quarterly</option>
-                <option value="annually">Annually</option>
+                <option value="annually">Yearly</option>
               </select>
             </div>
           </div>
@@ -306,7 +307,7 @@ const BillForm = ({ bill, onSave, onCancel }) => {
           )}
 
           <div className="form-group">
-            <label>Account Info</label>
+            <label>Account info</label>
             <input
               type="text"
               name="account_info"
@@ -355,13 +356,13 @@ const BillForm = ({ bill, onSave, onCancel }) => {
                 </label>
               </div>
               <div className="form-group">
-                <label>Cancellation URL</label>
+                <label>Cancellation page</label>
                 <input
                   type="url"
                   name="cancellation_url"
                   value={formData.cancellation_url}
                   onChange={handleChange}
-                  placeholder="https://..."
+                  placeholder="https://"
                 />
               </div>
             </div>
@@ -390,7 +391,7 @@ const BillForm = ({ bill, onSave, onCancel }) => {
               value={formData.notes}
               onChange={handleChange}
               rows="3"
-              placeholder="Additional notes..."
+              placeholder="Anything worth remembering"
             />
           </div>
 
@@ -399,7 +400,7 @@ const BillForm = ({ bill, onSave, onCancel }) => {
               Cancel
             </button>
             <button type="submit" className="btn-primary">
-              {bill ? 'Update Bill' : 'Create Bill'}
+              {bill ? 'Save changes' : 'Add bill'}
             </button>
           </div>
         </form>

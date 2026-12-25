@@ -2,7 +2,10 @@
 
 # Billkeep
 
-<img src="logo.png" alt="Billkeep Logo" width="300"/>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="logo-dark.svg">
+  <img src="logo.svg" alt="Billkeep" width="320">
+</picture>
 
 **Self-hosted bill and subscription tracker for the self-hosted community**
 

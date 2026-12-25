@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { dbAll, dbGet } = require('../db');
+const { dbAll, dbGet, dbRun } = require('../db');
 const { makeDb, makeServices } = require('./helpers');
 const { planBackfill } = require('../db/accountBackfill');
 
@@ -297,4 +297,122 @@ test('a cycle paid after the statement date is absorbed so its payment is not do
   const bill = await svc.accounts.getBill(r.bill_id);
   assert.equal(bill.balance, 114);
   assert.equal((await svc.accounts.getBill(first.bill_id)).status, 'rolled_over');
+});
+
+test('changes: price changes, statements and payments after `since`, split payments counted once', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-12-01');
+  const account = await svc.accounts.createAccount({ name: 'Vodafone', billing_mode: 'statement' });
+
+  // Everything before `since` is old news.
+  await dbRun(db, `INSERT INTO statements (account_id, statement_date, due_date, total_due, created_at)
+                   VALUES (?, '2026-10-01', '2026-10-10', 70, '2026-11-01 10:00:00')`, [account.id]);
+
+  const since = '2026-12-01T00:00:00.000Z';
+  const st = await svc.statements.record(account.id, { statement_date: '2026-11-28', due_date: '2026-12-20', total_due: 88.06 });
+  await svc.accounts.recordPayment(account.id, { amount: 40, paid_on: '2026-12-02' });
+  await dbRun(db, `INSERT INTO bill_amount_history (bill_id, old_amount, new_amount) VALUES (?, 80.06, 88.06)`, [st.bill_id]);
+  // A split payment: root + remainder row share split_of.
+  const root = await dbGet(db, 'SELECT id FROM payments ORDER BY id DESC LIMIT 1');
+  await dbRun(db, `INSERT INTO payments (account_id, bill_id, split_of, amount, paid_on) VALUES (?, ?, ?, 8.06, '2026-12-02')`,
+    [account.id, st.bill_id, root.id]);
+  // Pretend all of this happened after `since` (CURRENT_TIMESTAMP is real time).
+  for (const t of ['statements', 'payments']) await dbRun(db, `UPDATE ${t} SET created_at = '2026-12-02 09:00:00' WHERE created_at > '2026-11-30'`);
+  await dbRun(db, `UPDATE bill_amount_history SET changed_at = '2026-12-02 09:30:00'`);
+
+  const { items } = await svc.reports.getChanges(since);
+  const byType = (t) => items.filter((i) => i.type === t);
+  assert.equal(byType('statement').length, 1);
+  assert.equal(byType('statement')[0].amount, 88.06);
+  assert.equal(byType('payment').length, 1, 'a split payment is one change');
+  assert.equal(byType('payment')[0].amount, 48.06);
+  assert.equal(byType('price').length, 1);
+  assert.equal(items[0].type, 'price', 'newest first');
+  assert.match(items[0].at, /Z$/);
+
+  assert.equal((await svc.reports.getChanges(since)).truncated, false);
+
+  const later = await svc.reports.getChanges('2026-12-03T00:00:00Z');
+  assert.equal(later.items.length, 0);
+
+  // More than one screen of changes: capped, and flagged so the UI says "and more".
+  for (let i = 0; i < 25; i++) {
+    await dbRun(db, `INSERT INTO payments (account_id, amount, paid_on, created_at) VALUES (?, 1, '2026-12-05', '2026-12-05 09:00:00')`, [account.id]);
+  }
+  const many = await svc.reports.getChanges(since);
+  assert.equal(many.truncated, true);
+  assert.ok(many.items.length <= 30);
+
+  // This session's activity (from 12-05) can't crowd out earlier changes once
+  // the caller passes its session start as `until`.
+  const beforeSession = await svc.reports.getChanges(since, '2026-12-04T00:00:00Z');
+  assert.equal(beforeSession.truncated, false);
+  assert.equal(beforeSession.items.filter((i) => i.type === 'payment').length, 1);
+  assert.equal(beforeSession.items.filter((i) => i.type === 'price').length, 1);
+  await assert.rejects(svc.reports.getChanges(since, 'nope'), /until/);
+  await assert.rejects(svc.reports.getChanges('not a date'), /ISO/);
+  await assert.rejects(svc.reports.getChanges(undefined), /ISO/);
+});
+
+test('undo mark paid: removes the payment and the cycle it opened, and refuses once that cycle changed', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-11-25');
+  const { id, account_id } = await newFixedAccount(svc);
+
+  const paid = await svc.bills.markPaid(id); // opens 2027-01-01
+  assert.equal(paid.nextBillCreated, true);
+  assert.ok(paid.nextBillId);
+  await svc.bills.undoMarkPaid(id, paid.id, paid.nextBillId, paid.nextBillVersion);
+  let bills = await billsOf(db, account_id);
+  assert.deepEqual(bills.map((b) => [b.due_date, b.status, b.amount]), [['2026-12-01', 'pending', 50]]);
+  assert.equal((await dbAll(db, 'SELECT * FROM payments')).length, 0);
+
+  // Only a "mark paid" payment on this bill can be undone this way.
+  await assert.rejects(svc.bills.undoMarkPaid(id, 9999), /not a "mark paid"/);
+
+  // Once the opened cycle has money on it, Undo refuses and changes nothing.
+  const again = await svc.bills.markPaid(id);
+  await svc.accounts.recordPayment(account_id, { amount: 10, paid_on: '2026-11-26', bill_id: again.nextBillId });
+  await assert.rejects(svc.bills.undoMarkPaid(id, again.id, again.nextBillId, again.nextBillVersion), /changed since/);
+  bills = await billsOf(db, account_id);
+  assert.deepEqual(bills.map((b) => b.status), ['paid', 'partial']);
+});
+
+test('undo mark paid: refuses when the opened cycle was edited, or without its fingerprint', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-11-25');
+  const { id, account_id } = await newFixedAccount(svc);
+
+  const paid = await svc.bills.markPaid(id);
+  assert.match(paid.nextBillVersion, /^[0-9a-f]{32}$/);
+  // A calendar sync or a reminder writing to the bill is not an edit.
+  await dbRun(db, `UPDATE bills SET calendar_event_id = 'evt1', last_notified_at = '2026-11-25 10:00:00' WHERE id = ?`, [paid.nextBillId]);
+  // Someone edits the new cycle's amount before pressing Undo.
+  await dbRun(db, 'UPDATE bills SET amount = 75 WHERE id = ?', [paid.nextBillId]);
+  await assert.rejects(svc.bills.undoMarkPaid(id, paid.id, paid.nextBillId, paid.nextBillVersion), /changed since/);
+  await assert.rejects(svc.bills.undoMarkPaid(id, paid.id, paid.nextBillId), /changed since/);
+  let bills = await billsOf(db, account_id);
+  assert.deepEqual(bills.map((b) => [b.status, b.amount]), [['paid', 50], ['pending', 75]]);
+
+  // Put the amount back: only the app-written columns differ, so Undo works.
+  await dbRun(db, 'UPDATE bills SET amount = 50 WHERE id = ?', [paid.nextBillId]);
+  await svc.bills.undoMarkPaid(id, paid.id, paid.nextBillId, paid.nextBillVersion);
+  bills = await billsOf(db, account_id);
+  assert.deepEqual(bills.map((b) => b.status), ['pending']);
+});
+
+test('undo mark paid: an older bill or a one-off fee undoes without touching the newer cycle', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-11-25');
+  const { id, account_id } = await newFixedAccount(svc);
+  // A one-off fee on the same account (dated before the cycle).
+  const { lastID: feeId } = await dbRun(db,
+    `INSERT INTO bills (account_id, vendor, amount, due_date, recurring, status) VALUES (?, 'Netstream', 15, '2026-11-28', 'none', 'pending')`,
+    [account_id]);
+
+  const paid = await svc.bills.markPaid(feeId);
+  assert.equal(paid.nextBillId, null, 'paying a fee opens no cycle');
+  await svc.bills.undoMarkPaid(feeId, paid.id, paid.nextBillId, paid.nextBillVersion);
+  const bills = await billsOf(db, account_id);
+  assert.deepEqual(bills.map((b) => [b.id, b.status]), [[feeId, 'pending'], [id, 'pending']]);
 });

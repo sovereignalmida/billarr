@@ -1,6 +1,8 @@
-import React, { useState, useMemo } from 'react';
-import { MONTH_NAMES, DAY_NAMES, advanceDate, fmt, pad2 } from '../utils/dates';
-import { cycleCharges, isOpen, balanceOf, displayStatus, pastDueLeft } from '../utils/ledger';
+import React, { useMemo } from 'react';
+import { DAY_NAMES, advanceDate, fmt, pad2 } from '../utils/dates';
+import { cycleCharges, isOpen, pastDueLeft } from '../utils/ledger';
+import { dueState, stateLabel, shownAmount } from '../utils/billState';
+import Money from './Money';
 import './Calendar.css';
 
 // Returns projected (virtual) bill entries for the given year/month.
@@ -39,69 +41,69 @@ function buildProjectedBills(bills, year, month) {
   return projected;
 }
 
-const Calendar = ({ bills, onBillClick, selectedBill }) => {
-  const [currentDate, setCurrentDate] = useState(new Date());
+const LEGEND = [
+  ['overdue', 'Overdue'],
+  ['due-soon', 'Due soon'],
+  ['upcoming', 'Upcoming'],
+  ['paid', 'Paid'],
+  ['projected', 'Projected'],
+];
 
-  const year = currentDate.getFullYear();
-  const month = currentDate.getMonth();
-
+// Month grid. The month is chosen by the Bills view (year/month props).
+// Chips follow DESIGN.md bill states: color only where a bill needs you.
+const Calendar = ({ bills, year, month, todayStr, onBillClick, selectedBill }) => {
   const firstDayOfWeek = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-
-  const todayStr = (() => {
-    const t = new Date();
-    return `${t.getFullYear()}-${pad2(t.getMonth() + 1)}-${pad2(t.getDate())}`;
-  })();
 
   const projectedBills = useMemo(
     () => buildProjectedBills(bills, year, month),
     [bills, year, month]
   );
 
-  const getBillsForDay = (day) => {
-    const dateStr = `${year}-${pad2(month + 1)}-${pad2(day)}`;
-    const real = bills.filter(b => b.due_date === dateStr);
-    const proj = projectedBills.filter(b => b.due_date === dateStr);
-    return [...real, ...proj];
-  };
+  const getBillsForDay = (dateStr) => [
+    ...bills.filter(b => b.due_date === dateStr),
+    ...projectedBills.filter(b => b.due_date === dateStr),
+  ];
 
   const calendarDays = [];
-
   for (let i = 0; i < firstDayOfWeek; i++) {
-    calendarDays.push(<div key={`empty-${i}`} className="calendar-day empty" />);
+    calendarDays.push(<div key={`empty-${i}`} className="calendar-day empty" aria-hidden="true" />);
   }
 
   for (let day = 1; day <= daysInMonth; day++) {
     const dateStr = `${year}-${pad2(month + 1)}-${pad2(day)}`;
-    const dayBills = getBillsForDay(day);
+    const dayBills = getBillsForDay(dateStr);
     const isToday = dateStr === todayStr;
     const isPast = dateStr < todayStr;
 
     calendarDays.push(
-      <div
-        key={day}
-        className={`calendar-day ${isToday ? 'today' : ''} ${isPast ? 'past' : ''} ${dayBills.length > 0 ? 'has-bills' : ''}`}
-      >
-        <div className="day-number">{day}</div>
+      <div key={day} className={`calendar-day ${isToday ? 'today' : ''} ${isPast ? 'past' : ''}`}>
+        <div className="day-number" aria-label={isToday ? `${day}, today` : undefined}>{day}</div>
         <div className="day-bills">
           {dayBills.map(bill => {
-            const shown = bill._projected ? bill.amount : (isOpen(bill) ? balanceOf(bill) : bill.amount);
+            const projected = !!bill._projected;
+            const state = projected ? 'projected' : dueState(bill, todayStr);
+            const shown = projected ? bill.amount : shownAmount(bill);
+            const pastDue = !projected && pastDueLeft(bill) > 0.005;
+            const label = projected ? 'Projected' : stateLabel(bill, todayStr);
             return (
-            <div
-              key={bill.id}
-              className={`bill-indicator ${bill._projected ? 'projected' : displayStatus(bill, todayStr)} ${selectedBill?.id === bill.id ? 'selected' : ''}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!bill._projected) onBillClick(bill);
-              }}
-              title={`${bill.vendor} - ${fmt(shown)}${!bill._projected && pastDueLeft(bill) > 0.005 ? ` (includes ${fmt(pastDueLeft(bill))} past due)` : ''}${bill._projected ? ' (projected)' : ''}`}
-            >
-              <span className="bill-vendor">{bill.vendor}</span>
-              <span className="bill-amount">
-                {fmt(shown)}
-                {!bill._projected && pastDueLeft(bill) > 0.005 && <span className="pastdue-chip" aria-label="includes past due">!</span>}
-              </span>
-            </div>
+              <button
+                key={bill.id}
+                type="button"
+                className={`bill-chip ${state} ${bill.status === 'partial' ? 'partial' : ''} ${selectedBill?.id === bill.id ? 'selected' : ''}`}
+                onClick={(e) => { e.stopPropagation(); if (!projected) onBillClick(bill); }}
+                disabled={projected}
+                title={`${bill.vendor} · ${fmt(shown)} · ${label}${pastDue ? ` (includes ${fmt(pastDueLeft(bill))} past due)` : ''}`}
+              >
+                <span className="bill-vendor">
+                  {state === 'paid' && <span className="chip-tick" aria-hidden="true">✓ </span>}
+                  {bill.vendor}
+                </span>
+                <span className="bill-amount">
+                  <Money value={shown} estimate={projected} />
+                  {pastDue && <span className="pastdue-chip" aria-label="includes past due">!</span>}
+                </span>
+              </button>
             );
           })}
         </div>
@@ -109,26 +111,20 @@ const Calendar = ({ bills, onBillClick, selectedBill }) => {
     );
   }
 
+  // Fill out the last week so the grid closes cleanly.
+  for (let i = 0; calendarDays.length % 7 !== 0; i++) {
+    calendarDays.push(<div key={`trail-${i}`} className="calendar-day empty" aria-hidden="true" />);
+  }
+
   return (
     <div className="calendar-container">
-      <div className="calendar-header">
-        <button className="nav-btn" onClick={() => setCurrentDate(new Date(year, month - 1, 1))}>‹</button>
-        <h2 className="calendar-title">{MONTH_NAMES[month]} {year}</h2>
-        <button className="nav-btn" onClick={() => setCurrentDate(new Date(year, month + 1, 1))}>›</button>
-      </div>
-
-      <div className="calendar-legend">
-        <span className="legend-item"><span className="legend-dot pending" /> Pending</span>
-        <span className="legend-item"><span className="legend-dot paid" /> Paid</span>
-        <span className="legend-item"><span className="legend-dot overdue" /> Overdue</span>
-        <span className="legend-item"><span className="legend-dot partial" /> Partly paid</span>
-        <span className="legend-item"><span className="legend-dot projected" /> Projected</span>
-      </div>
-
-      <div className="calendar-grid">
-        {DAY_NAMES.map(d => (
-          <div key={d} className="calendar-day-name">{d}</div>
+      <div className="calendar-legend" aria-hidden="true">
+        {LEGEND.map(([k, label]) => (
+          <span key={k} className="legend-item"><span className={`legend-mark ${k}`} />{label}</span>
         ))}
+      </div>
+      <div className="calendar-grid">
+        {DAY_NAMES.map(d => <div key={d} className="calendar-day-name">{d}</div>)}
         {calendarDays}
       </div>
     </div>

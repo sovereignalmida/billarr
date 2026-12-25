@@ -1,165 +1,31 @@
 .bill-form {
-  padding: 2rem;
-}
-
-.form-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
-  margin-bottom: 1rem;
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.form-group label {
-  font-weight: 600;
-  font-size: 0.875rem;
-  color: var(--color-text);
-}
-
-.form-group input,
-.form-group select,
-.form-group textarea {
-  padding: 0.625rem 0.875rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  font-family: 'Manrope', sans-serif;
-  font-size: 0.875rem;
-  color: var(--color-text);
-  transition: all 0.2s ease;
-  background: var(--color-surface);
-}
-
-.form-group input:focus,
-.form-group select:focus,
-.form-group textarea:focus {
-  outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
-}
-
-.form-group textarea {
-  resize: vertical;
-  min-height: 80px;
-}
-
-.form-group small {
-  font-size: 0.75rem;
-  color: var(--color-text-muted);
-  margin-top: -0.25rem;
+  padding: 18px 20px 20px;
 }
 
 .category-add-row {
   display: flex;
-  gap: 0.5rem;
+  gap: 6px;
   align-items: center;
 }
 
 .category-add-row input {
   flex: 1;
-  padding: 0.625rem 0.875rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
-  font-family: 'Manrope', sans-serif;
-  color: var(--color-text);
-  background: var(--color-bg);
-}
-
-.category-add-row input:focus {
-  outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
-}
-
-.category-add-row button {
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: 0.8rem;
-  font-family: 'Manrope', sans-serif;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  white-space: nowrap;
-}
-
-.category-add-row button:first-of-type {
-  background: var(--color-primary);
-  color: white;
-  border-color: var(--color-primary);
-}
-
-.category-add-row button:first-of-type:hover {
-  background: var(--color-primary-hover);
-}
-
-.form-group-checkbox {
-  justify-content: flex-end;
-  padding-bottom: 0.25rem;
-}
-
-.checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-weight: 600;
-  font-size: 0.875rem;
-  cursor: pointer;
-  color: var(--color-text);
-}
-
-.checkbox-label input[type="checkbox"] {
-  width: 1rem;
-  height: 1rem;
-  accent-color: var(--color-primary);
-  cursor: pointer;
-}
-
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 1rem;
-  margin-top: 2rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--color-border);
-}
-
-@media (max-width: 640px) {
-  .form-row {
-    grid-template-columns: 1fr;
-  }
-  
-  .bill-form {
-    padding: 1.5rem;
-  }
-  
-  .form-actions {
-    flex-direction: column-reverse;
-  }
-  
-  .form-actions button {
-    width: 100%;
-  }
+  min-width: 0;
 }
 
 .cycle-notice {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding: 1rem;
-  border: 1px solid var(--color-info-border);
-  background: var(--color-info-bg);
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-raised);
   border-radius: var(--radius-sm);
-  font-size: 0.875rem;
+  font-size: 13px;
   color: var(--color-text);
 }
 
-.cycle-notice .checkbox-label {
-  font-weight: 500;
+.bill-form > .form-group {
+  margin-bottom: 12px;
 }

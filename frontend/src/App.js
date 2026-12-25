@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { TOKEN_KEY, THEME_KEY, AUTH_KEY, setStored } from './utils/storageKeys';
-import Calendar from './components/Calendar';
+import Sidebar from './components/Sidebar';
+import BillsView from './components/BillsView';
 import BillForm from './components/BillForm';
 import BillDetails from './components/BillDetails';
-import ListView from './components/ListView';
 import Settings from './components/Settings';
 import Login from './components/Login';
 import ExpensesView from './components/ExpensesView';
@@ -11,6 +11,9 @@ import Dashboard from './components/Dashboard';
 import AccountsView from './components/AccountsView';
 import AccountDetail from './components/AccountDetail';
 import InboxView from './components/InboxView';
+import Toast from './components/Toast';
+import { X } from 'lucide-react';
+import { fmt } from './utils/dates';
 import { apiFetch, clearAuth } from './utils/apiFetch';
 import './App.css';
 
@@ -20,9 +23,11 @@ function App() {
   const [showForm, setShowForm] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [editingBill, setEditingBill] = useState(null);
-  const [view, setView] = useState('calendar');
+  const [view, setView] = useState('bills');
   const [openAccountId, setOpenAccountId] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [toast, setToast] = useState(null);
+  const dismissToast = useCallback(() => setToast(null), []);
   const [inboxCount, setInboxCount] = useState(0);
   const [error, setError] = useState(null);
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || 'light');
@@ -113,6 +118,7 @@ function App() {
         .then(user => setCurrentUser(user))
         .catch(err => { if (err.status === 401) handleAuthError(); });
     };
+    refreshCurrentUser(); // know who is signed in after a reload, not 60s later
     const interval = setInterval(refreshCurrentUser, 60000);
     return () => clearInterval(interval);
   }, [authStatus, needsLogin, API_URL, handleAuthError]);
@@ -162,6 +168,29 @@ function App() {
   const handleNewBill   = ()     => { setEditingBill(null); setShowForm(true); setSelectedBill(null); };
   const handleOpenAccount = (id) => { setSelectedBill(null); setOpenAccountId(id); };
 
+  // "Mark paid" closes the bill and confirms it. Undo removes that payment
+  // (and the next cycle it opened, if untouched) on the server.
+  const handleBillPaid = (bill, amount, result) => {
+    setSelectedBill(null);
+    setToast({
+      key: Date.now(),
+      message: `${bill.vendor} marked paid, ${fmt(amount)}.`,
+      onAction: result?.id ? async () => {
+        setToast(null);
+        try {
+          await apiFetch(`${API_URL}/api/bills/${bill.id}/undo-pay`, {
+            method: 'POST', body: JSON.stringify({ payment_id: result.id, next_bill_id: result.nextBillId ?? null, next_bill_version: result.nextBillVersion ?? null }),
+          });
+          handleLedgerChanged();
+        } catch (err) {
+          if (err.status === 401) handleAuthError();
+          else showError(`Couldn't undo: ${err.message}`);
+        }
+      } : null,
+    });
+  };
+
+
   // Loading auth status
   if (!authStatus) return null;
 
@@ -180,86 +209,56 @@ function App() {
 
   return (
     <div className="app">
-      <header className="app-header">
-        <div className="header-content">
-          <div className="app-brand">
-            <img src="/logolong.png" alt="Billkeep" className="app-logo" />
-          </div>
-          <div className="header-actions">
-            <button className={`view-toggle ${view === 'calendar' ? 'active' : ''}`} onClick={() => setView('calendar')}>
-              Calendar
-            </button>
-            <button className={`view-toggle ${view === 'list' ? 'active' : ''}`} onClick={() => setView('list')}>
-              List
-            </button>
-            <button className={`view-toggle ${view === 'accounts' ? 'active' : ''}`} onClick={() => setView('accounts')}>
-              Accounts
-            </button>
-            <button
-              className={`view-toggle ${view === 'inbox' ? 'active' : ''}`}
-              onClick={() => setView('inbox')}
-              aria-label={inboxCount ? `Inbox, ${inboxCount} to review` : 'Inbox'}
-            >
-              Inbox{inboxCount > 0 && <span className="nav-badge">{inboxCount}</span>}
-            </button>
-            <button className={`view-toggle ${view === 'expenses' ? 'active' : ''}`} onClick={() => setView('expenses')}>
-              Expenses
-            </button>
-            <button className={`view-toggle ${view === 'dashboard' ? 'active' : ''}`} onClick={() => setView('dashboard')}>
-              Dashboard
-            </button>
-            <button className="btn-primary" onClick={handleNewBill}>
-              + New Bill
-            </button>
-            <button className="btn-theme-toggle" onClick={toggleTheme} title="Toggle theme">
-              {theme === 'light' ? '🌙' : '☀️'}
-            </button>
-            {currentUser && (
-              <div className="user-menu">
-                <span className="user-name">{currentUser.name}</span>
-                {currentUser.role === 'admin' && <span className="user-role-badge">admin</span>}
-              </div>
-            )}
-            <button className="btn-settings" onClick={() => setShowSettings(true)} title="Settings">
-              ⚙️
-            </button>
-            {authStatus.mode !== 'none' && (
-              <button className="btn-logout" onClick={handleLogout} title="Sign out">
-                ↩
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
+      <Sidebar
+        section={view}
+        onNavigate={setView}
+        inboxCount={inboxCount}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onOpenSettings={() => setShowSettings(true)}
+        currentUser={currentUser}
+        canSignOut={authStatus.mode !== 'none'}
+        onSignOut={handleLogout}
+      />
 
-      {error && (
-        <div className="error-banner">
-          <span>{error}</span>
-          <button className="error-banner-close" onClick={() => setError(null)}>×</button>
-        </div>
-      )}
-
-      <main className="app-main">
-        {view === 'expenses' ? (
-          <ExpensesView bills={bills} />
-        ) : view === 'dashboard' ? (
-          <Dashboard onAuthError={handleAuthError} refreshKey={refreshKey} />
-        ) : view === 'inbox' ? (
-          <InboxView onAuthError={handleAuthError} onChanged={handleLedgerChanged} refreshKey={refreshKey} />
-        ) : view === 'accounts' ? (
-          <AccountsView
-            onOpenAccount={handleOpenAccount}
-            onAuthError={handleAuthError}
-            onChanged={handleLedgerChanged}
-            refreshKey={refreshKey}
-          />
-        ) : view === 'calendar' ? (
-          // Rolled-over bills live on inside the bill that absorbed them.
-          <Calendar bills={bills.filter(b => b.status !== 'rolled_over')} onBillClick={handleBillClick} selectedBill={selectedBill} />
-        ) : (
-          <ListView bills={bills} selectedBill={selectedBill} onBillClick={handleBillClick} />
+      <div className="app-body">
+        {error && (
+          <div className="error-banner" role="alert">
+            <span>{error}</span>
+            <button className="close-btn" onClick={() => setError(null)} aria-label="Dismiss"><X size={15} strokeWidth={1.5} /></button>
+          </div>
         )}
-      </main>
+
+        <main className="app-main">
+          {view === 'expenses' ? (
+            <ExpensesView bills={bills} onBillClick={handleBillClick} selectedBill={selectedBill} />
+          ) : view === 'dashboard' ? (
+            <Dashboard onAuthError={handleAuthError} refreshKey={refreshKey} />
+          ) : view === 'inbox' ? (
+            <InboxView onAuthError={handleAuthError} onChanged={handleLedgerChanged} refreshKey={refreshKey} />
+          ) : view === 'accounts' ? (
+            <AccountsView
+              onOpenAccount={handleOpenAccount}
+              onAuthError={handleAuthError}
+              onChanged={handleLedgerChanged}
+              refreshKey={refreshKey}
+            />
+          ) : (
+            <BillsView
+              bills={bills}
+              selectedBill={selectedBill}
+              onBillClick={handleBillClick}
+              onNewBill={handleNewBill}
+              onOpenInbox={() => setView('inbox')}
+              inboxCount={inboxCount}
+              apiUrl={API_URL}
+              onAuthError={handleAuthError}
+              refreshKey={refreshKey}
+              visitUser={authStatus.mode === 'jwt' ? (currentUser ? `user-${currentUser.id}` : null) : 'default'}
+            />
+          )}
+        </main>
+      </div>
 
       {showForm && (
         <BillForm
@@ -277,6 +276,7 @@ function App() {
           onEdit={handleEditBill}
           onDelete={handleDeleteBill}
           onChanged={handleLedgerChanged}
+          onPaid={handleBillPaid}
           onOpenAccount={handleOpenAccount}
           onAuthError={handleAuthError}
         />
@@ -290,6 +290,10 @@ function App() {
           onAuthError={handleAuthError}
           isAdmin={isAdmin}
         />
+      )}
+
+      {toast && (
+        <Toast key={toast.key} message={toast.message} actionLabel="Undo" onAction={toast.onAction} onDismiss={dismissToast} />
       )}
 
       {showSettings && (

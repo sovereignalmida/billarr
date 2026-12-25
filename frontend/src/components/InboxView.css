@@ -1,94 +1,69 @@
-.inbox-view {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 1.5rem;
-}
-
-.inbox-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 1rem;
-  margin-bottom: 1rem;
-}
-
-.inbox-header h2 {
-  margin: 0 0 0.25rem;
-  color: var(--color-text);
-}
-
-.inbox-header .muted,
-.inbox-view .muted {
-  color: var(--color-text-muted);
-  margin: 0;
-}
+/* Inbox: messages on the left, the chosen email and what to do with it on the right. */
 
 .inbox-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  border-bottom: 1px solid var(--color-border);
-  margin-bottom: 1rem;
+  margin-bottom: 14px;
 }
 
-.inbox-notice {
-  margin-bottom: 0.75rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-md, 8px);
-  background: var(--color-paid-bg);
-  border: 1px solid var(--color-paid-border);
-  color: var(--color-paid-text);
+.inbox-banner {
+  margin-bottom: 12px;
 }
 
 .inbox-layout {
   display: grid;
-  grid-template-columns: minmax(260px, 360px) 1fr;
-  gap: 1rem;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 16px;
   align-items: start;
 }
 
 .inbox-list {
   list-style: none;
-  margin: 0;
-  padding: 0;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   max-height: 75vh;
   overflow-y: auto;
+}
+
+.inbox-list > li + li {
+  border-top: 1px solid var(--color-border);
 }
 
 .inbox-row {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 3px;
   width: 100%;
-  text-align: left;
-  padding: 0.7rem 0.85rem;
+  padding: 10px 14px;
+  border: 0;
   background: none;
-  border: none;
-  border-bottom: 1px solid var(--color-border);
-  color: var(--color-text);
-  cursor: pointer;
   font: inherit;
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
 }
 
 .inbox-row:hover {
-  background: var(--color-bg);
+  background: var(--color-raised);
+}
+
+.inbox-row:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
 }
 
 .inbox-row.selected {
-  background: var(--color-info-bg);
+  background: var(--color-raised);
   box-shadow: inset 3px 0 0 var(--color-primary);
 }
 
 .inbox-row-top {
   display: flex;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 8px;
 }
 
 .inbox-row-from {
+  font-size: 13px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -96,13 +71,14 @@
 }
 
 .inbox-row-date {
+  font-size: 12px;
   color: var(--color-text-muted);
-  font-size: 0.8rem;
   white-space: nowrap;
 }
 
 .inbox-row-subject {
-  font-size: 0.9rem;
+  font-size: 13px;
+  color: var(--color-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -112,76 +88,97 @@
 .inbox-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 5px;
   align-items: center;
 }
 
-.inbox-pill {
-  display: inline-block;
-  font-size: 0.72rem;
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  color: var(--color-text-muted);
+.inbox-row-tags {
+  margin-top: 2px;
 }
 
-.inbox-pill.warn,
+/* Neutral labels; only "needs you" carries color (unmatched, past-due notice). */
+.inbox-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-chip);
+  background: var(--color-raised);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.inbox-pill.amount {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.inbox-pill.warn {
+  background: var(--color-pending-bg);
+  border-color: var(--color-pending-border);
+  color: var(--color-pending-text);
+}
+
 .inbox-pill.kind-past_due {
   background: var(--color-overdue-bg);
   border-color: var(--color-overdue-border);
   color: var(--color-overdue-text);
 }
 
-.inbox-pill.kind-payment {
-  background: var(--color-paid-bg);
-  border-color: var(--color-paid-border);
-  color: var(--color-paid-text);
-}
-
-.inbox-pill.kind-statement {
-  background: var(--color-pending-bg);
-  border-color: var(--color-pending-border);
-  color: var(--color-pending-text);
-}
-
 .inbox-empty {
-  padding: 1.5rem;
+  padding: 32px 20px;
+  font-size: 13px;
   color: var(--color-text-muted);
+  text-align: center;
+}
+
+.inbox-more {
+  padding: 10px;
   text-align: center;
 }
 
 .inbox-detail {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   min-height: 300px;
 }
 
 .inbox-detail-head {
-  padding: 1rem;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--color-border);
 }
 
 .inbox-detail-head h3 {
-  margin: 0 0 0.4rem;
+  margin-bottom: 6px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--color-text);
 }
 
 .inbox-meta {
+  font-size: 12px;
   color: var(--color-text-muted);
-  font-size: 0.85rem;
+}
+
+.inbox-msg-error {
+  margin-top: 10px;
 }
 
 .inbox-detail-body {
   display: grid;
-  grid-template-columns: 1fr minmax(300px, 420px);
-  gap: 1rem;
-  padding: 1rem;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
+  gap: 16px;
+  padding: 16px;
 }
 
 .inbox-mail-toggle {
-  min-height: 1.4rem;
+  min-height: 22px;
   text-align: right;
 }
 
@@ -189,22 +186,29 @@
   width: 100%;
   height: 60vh;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: #fff;
+  border-radius: var(--radius-sm);
+  background: #fff; /* emails are written for white; keep it in dark mode too */
 }
 
 .inbox-text {
-  white-space: pre-wrap;
-  word-wrap: break-word;
-  font-size: 0.85rem;
   max-height: 60vh;
   overflow: auto;
-  margin: 0;
-  padding: 0.75rem;
-  background: var(--color-bg);
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  background: var(--color-raised);
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--color-text);
+}
+
+.inbox-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .inbox-actions .form-group select {
@@ -215,15 +219,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem;
-  margin-top: 0.5rem;
-  font-size: 0.85rem;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
   color: var(--color-text-muted);
 }
 
 .inbox-rule label {
-  margin: 0;
-  font-weight: normal;
+  font-weight: 400;
 }
 
 .inbox-rule select {
@@ -232,24 +235,36 @@
 }
 
 .inbox-type {
-  display: flex;
+  align-self: flex-start;
   flex-wrap: wrap;
-  gap: 0.35rem;
-  margin: 0.75rem 0;
+}
+
+.inbox-type button {
+  white-space: nowrap;
 }
 
 .inbox-note,
 .inbox-hint {
-  font-size: 0.85rem;
+  font-size: 13px;
   color: var(--color-text-muted);
 }
 
-.inbox-pastdue > .btn-primary {
-  margin-bottom: 0.75rem;
+.inbox-actions .ledger-form {
+  margin-bottom: 0;
+}
+
+.inbox-pastdue {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.inbox-pastdue .ledger-form {
+  align-self: stretch;
 }
 
 .inbox-secondary {
-  margin-top: 0.75rem;
   display: flex;
   justify-content: flex-end;
 }
@@ -260,11 +275,7 @@
   }
 }
 
-@media (max-width: 720px) {
-  .inbox-view {
-    padding: 1rem;
-  }
-
+@media (max-width: 760px) {
   .inbox-layout {
     grid-template-columns: 1fr;
   }
@@ -272,9 +283,4 @@
   .inbox-list {
     max-height: 40vh;
   }
-}
-
-.inbox-more {
-  padding: 10px;
-  text-align: center;
 }

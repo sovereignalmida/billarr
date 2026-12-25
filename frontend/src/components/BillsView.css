@@ -1,0 +1,246 @@
+.bills-view {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* ── Top bar ── */
+.bills-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bills-month {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+  min-width: 9.5rem;
+}
+
+.bills-arrows {
+  display: flex;
+  gap: 2px;
+}
+
+.bills-bar-grow {
+  flex: 1;
+}
+
+.segmented {
+  display: flex;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
+.segmented button {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: 500 0.8125rem var(--font-sans);
+  cursor: pointer;
+}
+
+.segmented button + button {
+  border-left: 1px solid var(--color-border);
+}
+
+.segmented button.on {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.bills-bar .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ── Summary sentence ── */
+.bills-summary {
+  font-family: var(--font-serif);
+  font-size: clamp(1.5rem, 2.4vw, 2.1rem);
+  line-height: 1.18;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+  max-width: 34ch;
+  margin-top: 4px;
+}
+
+.bills-summary .money-cur,
+.bills-summary .money-cents {
+  color: inherit;
+}
+
+.summary-link {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--color-border);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+}
+
+.summary-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.summary-link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.bills-summary .overdue {
+  color: var(--color-overdue-text);
+}
+
+.bills-summary .price-up {
+  color: var(--color-pending-text);
+}
+
+/* ── Figures row ── */
+.bills-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.bills-figures dt {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.bills-figures dd {
+  margin-top: 2px;
+  font-size: 1.0625rem;
+  font-weight: 500;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.bills-figures dd.overdue {
+  color: var(--color-overdue-text);
+}
+
+/* ── Money ── */
+.money {
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+
+.money-cur,
+.money-cents {
+  color: var(--color-text-muted);
+}
+
+.money-cents {
+  font-size: 0.82em;
+}
+
+/* ── Changed since your last visit ── */
+.changes {
+  background: var(--color-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+}
+
+.changes h2 {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text);
+  margin-bottom: 6px;
+}
+
+.changes h2 span {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.changes ul {
+  list-style: none;
+}
+
+.changes li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 0;
+  font-size: 0.875rem;
+  color: var(--color-text);
+  border-top: 1px solid var(--color-border);
+}
+
+.changes li:first-child {
+  border-top: 0;
+}
+
+.changes li > span:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.changes .muted,
+.changes .was {
+  color: var(--color-text-muted);
+}
+
+.changes .up {
+  color: var(--color-pending-text);
+  font-weight: 500;
+}
+
+.changes .up .money-cur,
+.changes .up .money-cents {
+  color: inherit;
+}
+
+.changes-more {
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
+  margin-top: 4px;
+}
+
+@media (max-width: 760px) {
+  .bills-month {
+    min-width: 0;
+  }
+
+  .bills-figures {
+    gap: 8px 20px;
+  }
+
+  .changes li {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .changes li > span:last-child {
+    text-align: left;
+  }
+}
+
+@media (max-width: 640px) {
+  .changes .summary-link {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    text-align: left;
+  }
+}

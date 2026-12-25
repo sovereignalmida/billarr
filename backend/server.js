@@ -275,6 +275,23 @@ app.post('/api/bills/:id/pay', async (req, res) => {
   }
 });
 
+// The toast's Undo after "Mark paid".
+app.post('/api/bills/:id/undo-pay', async (req, res) => {
+  try {
+    const { payment_id: rawPayment, next_bill_id: rawNext, next_bill_version: rawVersion } = req.body || {};
+    const paymentId = Number(rawPayment);
+    const nextBillId = rawNext == null ? null : Number(rawNext);
+    if (!Number.isInteger(paymentId) || paymentId <= 0) return res.status(400).json({ error: 'payment_id is required' });
+    if (nextBillId !== null && (!Number.isInteger(nextBillId) || nextBillId <= 0)) {
+      return res.status(400).json({ error: 'next_bill_id must be a bill id' });
+    }
+    const nextBillVersion = typeof rawVersion === 'string' && /^[0-9a-f]{32}$/.test(rawVersion) ? rawVersion : null;
+    res.json({ message: 'Payment undone', ...(await billService.undoMarkPaid(Number(req.params.id), paymentId, nextBillId, nextBillVersion)) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
 app.post('/api/bills', async (req, res) => {
   const errors = billService.validate(req.body);
   if (errors.length > 0) return res.status(400).json({ errors });
@@ -657,6 +674,15 @@ app.get('/api/reports/trends', async (req, res) => {
     res.json(await reportService.getTrends());
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// What changed since the client's last visit (Bills screen). ?since=<ISO date-time>
+app.get('/api/changes', async (req, res) => {
+  try {
+    res.json(await reportService.getChanges(req.query.since, req.query.until));
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
