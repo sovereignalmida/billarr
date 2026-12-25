@@ -225,24 +225,31 @@ class ReportService {
   // new statements and recorded payments after `since` (an ISO timestamp).
   // Read-only, same data every signed-in user already sees.
 
-  async getChanges(since) {
+  /**
+   * What changed in (since, until): `until` (optional) is the start of the
+   * caller's session, so this session's own activity can't push older,
+   * previous-visit changes past the row limits.
+   */
+  async getChanges(since, until) {
     const ts = toSqliteUtc(since);
     if (!ts) throw Object.assign(new Error('since must be an ISO date-time'), { status: 400 });
+    const end = until == null || until === '' ? '9999-12-31 23:59:59' : toSqliteUtc(until);
+    if (!end) throw Object.assign(new Error('until must be an ISO date-time'), { status: 400 });
     const [prices, statements, payments] = await Promise.all([
       dbAll(
         this.db,
         `SELECT h.id, h.bill_id, b.vendor, h.old_amount, h.new_amount, h.changed_at AS at
          FROM bill_amount_history h JOIN bills b ON b.id = h.bill_id
-         WHERE h.changed_at > ? ORDER BY h.changed_at DESC LIMIT 21`,
-        [ts]
+         WHERE h.changed_at > ? AND h.changed_at < ? ORDER BY h.changed_at DESC LIMIT 21`,
+        [ts, end]
       ),
       dbAll(
         this.db,
         `SELECT s.id, s.account_id, a.name AS vendor, s.total_due, s.due_date, s.source,
                 s.inbound_message_id IS NOT NULL AS from_email, s.created_at AS at
          FROM statements s JOIN accounts a ON a.id = s.account_id
-         WHERE s.created_at > ? ORDER BY s.created_at DESC LIMIT 21`,
-        [ts]
+         WHERE s.created_at > ? AND s.created_at < ? ORDER BY s.created_at DESC LIMIT 21`,
+        [ts, end]
       ),
       // A split payment is one payment: group its rows under the root.
       dbAll(
@@ -251,10 +258,10 @@ class ReportService {
                 MIN(p.paid_on) AS paid_on, MAX(p.inbound_message_id IS NOT NULL) AS from_email,
                 MIN(p.created_at) AS at
          FROM payments p JOIN accounts a ON a.id = p.account_id
-         WHERE COALESCE(p.split_of, p.id) IN (SELECT id FROM payments WHERE split_of IS NULL AND created_at > ?)
+         WHERE COALESCE(p.split_of, p.id) IN (SELECT id FROM payments WHERE split_of IS NULL AND created_at > ? AND created_at < ?)
          GROUP BY COALESCE(p.split_of, p.id)
          ORDER BY at DESC LIMIT 21`,
-        [ts]
+        [ts, end]
       ),
     ]);
     // Each part asks for one row more than it keeps, to know whether it was cut short.

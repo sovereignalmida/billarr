@@ -342,6 +342,14 @@ test('changes: price changes, statements and payments after `since`, split payme
   const many = await svc.reports.getChanges(since);
   assert.equal(many.truncated, true);
   assert.ok(many.items.length <= 30);
+
+  // This session's activity (from 12-05) can't crowd out earlier changes once
+  // the caller passes its session start as `until`.
+  const beforeSession = await svc.reports.getChanges(since, '2026-12-04T00:00:00Z');
+  assert.equal(beforeSession.truncated, false);
+  assert.equal(beforeSession.items.filter((i) => i.type === 'payment').length, 1);
+  assert.equal(beforeSession.items.filter((i) => i.type === 'price').length, 1);
+  await assert.rejects(svc.reports.getChanges(since, 'nope'), /until/);
   await assert.rejects(svc.reports.getChanges('not a date'), /ISO/);
   await assert.rejects(svc.reports.getChanges(undefined), /ISO/);
 });

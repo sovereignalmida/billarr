@@ -53,7 +53,9 @@ export default function BillsView({ bills, selectedBill, onBillClick, onNewBill,
   useEffect(() => {
     if (!visit) return undefined;
     let cancelled = false;
-    apiFetch(`${apiUrl}/api/changes?since=${encodeURIComponent(visit.since)}`)
+    // The server cuts off at the session start before it limits the rows, so
+    // this session's activity can't crowd out what happened while you were away.
+    apiFetch(`${apiUrl}/api/changes?since=${encodeURIComponent(visit.since)}&until=${encodeURIComponent(visit.sessionStart)}`)
       .then((r) => {
         if (cancelled) return;
         // What happened during this session isn't "since your last visit".
