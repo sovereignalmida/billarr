@@ -37,3 +37,25 @@ test('the unpaid link shows the bills behind "still unpaid", rolled-over ones in
   expect(rows[0].querySelector('.ledger-row-amount').textContent.replace(/\s/g, '')).toContain('50');
   unmount();
 });
+
+test('in the unpaid view, amount sorting follows the amounts shown', () => {
+  const bills = [
+    ...BILLS,
+    // $100 own charges, unpaid; it shows $100.
+    { id: 4, vendor: 'Power', amount: 100, due_date: '2026-11-20', status: 'pending' },
+    // $80 own + $50 carried in: only the $80 counts for November, so it shows $80.
+    { id: 5, vendor: 'Phone', amount: 130, past_due_amount: 50, amount_paid: 0, due_date: '2026-11-05', status: 'pending' },
+  ];
+  const { el, unmount } = render(
+    <ListView bills={bills} year={2026} month={10} todayStr={TODAY} isCurrentMonth={false}
+      onBillClick={() => {}} request={{ state: 'unpaid', key: 1 }} />
+  );
+  const sort = el.querySelector('select[aria-label="Sort"]');
+  act(() => {
+    sort.value = 'amount:desc';
+    sort.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const names = [...el.querySelectorAll('.ledger-row-name')].map((n) => n.firstChild.textContent);
+  expect(names).toEqual(['Power', 'Phone', 'Netstream']);
+  unmount();
+});

@@ -41,7 +41,7 @@ const ListView = ({ bills, year, month, todayStr, isCurrentMonth, selectedBill, 
   const sorter = (a, b) => {
     let av = a[filter.sortBy];
     let bv = b[filter.sortBy];
-    if (filter.sortBy === 'amount') { av = shownAmount(a); bv = shownAmount(b); }
+    if (filter.sortBy === 'amount') { const amt = unpaidMode ? unpaidShare : shownAmount; av = amt(a); bv = amt(b); }
     if (filter.sortBy === 'vendor') { av = String(av).toLowerCase(); bv = String(bv).toLowerCase(); }
     if (av < bv) return filter.sortDir === 'asc' ? -1 : 1;
     if (av > bv) return filter.sortDir === 'asc' ? 1 : -1;
