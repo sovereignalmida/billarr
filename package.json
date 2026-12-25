@@ -1,6 +1,6 @@
 {
   "name": "billkeep",
-  "version": "2.4.1",
+  "version": "2.5.0",
   "description": "Self-hosted bill tracking and reminder application for the self-hosted community",
   "repository": {
     "type": "git",

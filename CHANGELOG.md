@@ -7,7 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-25
+
+### Added
+- **New look ("Quiet ledger")**: a calmer design across every screen, defined in `DESIGN.md`. New wordmark and icons, bundled fonts (Geist, Instrument Serif, Geist Mono), a sidebar layout, and light and dark themes where native controls follow the theme
+- **Bills screen**: a plain-language summary ("$159.73 still due in December. One overdue; two due this week"), whose links open the list showing exactly those bills; a figures row; calendar or list; and "Changed since your last visit". Phones open on the list
+- **Undo for Mark paid**: the confirmation toast has an Undo that removes the payment and the next cycle it opened (`POST /api/bills/:id/undo-pay`). Undo refuses once that cycle has a payment, a statement or an edit, so it never deletes someone's changes
+- **Unpaid** list filter: the bills behind a month's "still unpaid" figure, including cycles that rolled into a later bill, each showing its share
+
 ### Changed
+- Dashboard, Expenses, Accounts, account pages, Inbox, Settings and the bill form use the new design. Sentence case throughout, 44px tap targets on phones, dashboard tables fit a phone screen
+- `GET /api/changes` takes an optional `until`, so a session's own activity can't crowd out older changes
+
+### Changed (rename)
 - Renamed from Billarr to **Billkeep**. Existing installs keep working: see
   "Upgrading from Billarr" in the README.
   - `BILLKEEP_PASSWORD` and `BILLKEEP_SECRET_KEY` replace the `BILLARR_` names, which are
@@ -235,7 +247,8 @@ makes that review a standing step for security-relevant work on this repo, not a
 
 ---
 
-[Unreleased]: https://github.com/sovereignalmida/billarr/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/sovereignalmida/billkeep/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/sovereignalmida/billkeep/compare/v2.4.1...v2.5.0
 [2.3.0]: https://github.com/sovereignalmida/billarr/compare/v2.2.3...v2.3.0
 [2.2.3]: https://github.com/sovereignalmida/billarr/compare/v2.2.2...v2.2.3
 [2.2.2]: https://github.com/sovereignalmida/billarr/compare/v2.2.1...v2.2.2

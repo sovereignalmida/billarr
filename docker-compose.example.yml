@@ -6,7 +6,7 @@ services:
     container_name: billkeep-backend
     labels:
       - "com.billkeep.description=Billkeep Backend API"
-      - "com.billkeep.version=2.4.1"
+      - "com.billkeep.version=2.5.0"
     ports:
       # Loopback-only — the frontend reaches the backend over Docker's
       # internal network (see frontend/nginx.conf), not via this published
@@ -45,7 +45,7 @@ services:
     container_name: billkeep-frontend
     labels:
       - "com.billkeep.description=Billkeep Frontend Web Interface"
-      - "com.billkeep.version=2.4.1"
+      - "com.billkeep.version=2.5.0"
     ports:
       - "8080:80"
     depends_on:
