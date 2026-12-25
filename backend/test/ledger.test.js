@@ -354,7 +354,7 @@ test('undo mark paid: removes the payment and the cycle it opened, and refuses o
   const paid = await svc.bills.markPaid(id); // opens 2027-01-01
   assert.equal(paid.nextBillCreated, true);
   assert.ok(paid.nextBillId);
-  await svc.bills.undoMarkPaid(id, paid.id, paid.nextBillId);
+  await svc.bills.undoMarkPaid(id, paid.id, paid.nextBillId, paid.nextBillVersion);
   let bills = await billsOf(db, account_id);
   assert.deepEqual(bills.map((b) => [b.due_date, b.status, b.amount]), [['2026-12-01', 'pending', 50]]);
   assert.equal((await dbAll(db, 'SELECT * FROM payments')).length, 0);
@@ -365,9 +365,32 @@ test('undo mark paid: removes the payment and the cycle it opened, and refuses o
   // Once the opened cycle has money on it, Undo refuses and changes nothing.
   const again = await svc.bills.markPaid(id);
   await svc.accounts.recordPayment(account_id, { amount: 10, paid_on: '2026-11-26', bill_id: again.nextBillId });
-  await assert.rejects(svc.bills.undoMarkPaid(id, again.id, again.nextBillId), /changed since/);
+  await assert.rejects(svc.bills.undoMarkPaid(id, again.id, again.nextBillId, again.nextBillVersion), /changed since/);
   bills = await billsOf(db, account_id);
   assert.deepEqual(bills.map((b) => b.status), ['paid', 'partial']);
+});
+
+test('undo mark paid: refuses when the opened cycle was edited, or without its fingerprint', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-11-25');
+  const { id, account_id } = await newFixedAccount(svc);
+
+  const paid = await svc.bills.markPaid(id);
+  assert.match(paid.nextBillVersion, /^[0-9a-f]{32}$/);
+  // A calendar sync or a reminder writing to the bill is not an edit.
+  await dbRun(db, `UPDATE bills SET calendar_event_id = 'evt1', last_notified_at = '2026-11-25 10:00:00' WHERE id = ?`, [paid.nextBillId]);
+  // Someone edits the new cycle's amount before pressing Undo.
+  await dbRun(db, 'UPDATE bills SET amount = 75 WHERE id = ?', [paid.nextBillId]);
+  await assert.rejects(svc.bills.undoMarkPaid(id, paid.id, paid.nextBillId, paid.nextBillVersion), /changed since/);
+  await assert.rejects(svc.bills.undoMarkPaid(id, paid.id, paid.nextBillId), /changed since/);
+  let bills = await billsOf(db, account_id);
+  assert.deepEqual(bills.map((b) => [b.status, b.amount]), [['paid', 50], ['pending', 75]]);
+
+  // Put the amount back: only the app-written columns differ, so Undo works.
+  await dbRun(db, 'UPDATE bills SET amount = 50 WHERE id = ?', [paid.nextBillId]);
+  await svc.bills.undoMarkPaid(id, paid.id, paid.nextBillId, paid.nextBillVersion);
+  bills = await billsOf(db, account_id);
+  assert.deepEqual(bills.map((b) => b.status), ['pending']);
 });
 
 test('undo mark paid: an older bill or a one-off fee undoes without touching the newer cycle', async () => {
@@ -381,7 +404,7 @@ test('undo mark paid: an older bill or a one-off fee undoes without touching the
 
   const paid = await svc.bills.markPaid(feeId);
   assert.equal(paid.nextBillId, null, 'paying a fee opens no cycle');
-  await svc.bills.undoMarkPaid(feeId, paid.id, paid.nextBillId);
+  await svc.bills.undoMarkPaid(feeId, paid.id, paid.nextBillId, paid.nextBillVersion);
   const bills = await billsOf(db, account_id);
   assert.deepEqual(bills.map((b) => [b.id, b.status]), [[feeId, 'pending'], [id, 'pending']]);
 });

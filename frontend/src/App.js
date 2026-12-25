@@ -179,7 +179,7 @@ function App() {
         setToast(null);
         try {
           await apiFetch(`${API_URL}/api/bills/${bill.id}/undo-pay`, {
-            method: 'POST', body: JSON.stringify({ payment_id: result.id, next_bill_id: result.nextBillId ?? null }),
+            method: 'POST', body: JSON.stringify({ payment_id: result.id, next_bill_id: result.nextBillId ?? null, next_bill_version: result.nextBillVersion ?? null }),
           });
           handleLedgerChanged();
         } catch (err) {
