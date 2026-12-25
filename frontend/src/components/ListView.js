@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { MONTH_NAMES, fmt } from '../utils/dates';
-import { pastDueLeft } from '../utils/ledger';
+import { pastDueLeft, outstandingCharges } from '../utils/ledger';
 import { dueState, stateLabel, shownAmount } from '../utils/billState';
 import Money from './Money';
 import './ListView.css';
@@ -27,8 +27,13 @@ const ListView = ({ bills, year, month, todayStr, isCurrentMonth, selectedBill, 
   const hasActiveFilter = filter.state || filter.category || filter.paymentMethod;
 
   const prefix = monthPrefix(year, month);
-  const showRolled = filter.state === 'rolled_over';
-  const matches = (b) => (!filter.state || dueState(b, todayStr) === filter.state)
+  // 'unpaid' is what the summary's "still due" figure counts: each bill's own
+  // unpaid charges, including a cycle that rolled into a later bill.
+  const unpaidMode = filter.state === 'unpaid';
+  const outstanding = unpaidMode ? outstandingCharges(bills) : null;
+  const unpaidShare = (b) => (outstanding ? outstanding.get(b.id) || 0 : 0);
+  const showRolled = filter.state === 'rolled_over' || unpaidMode;
+  const matches = (b) => (!filter.state || (unpaidMode ? unpaidShare(b) > 0.005 : dueState(b, todayStr) === filter.state))
     && (!filter.category || b.category === filter.category)
     && (!filter.paymentMethod || b.payment_method === filter.paymentMethod)
     && (showRolled || b.status !== 'rolled_over');
@@ -45,7 +50,9 @@ const ListView = ({ bills, year, month, todayStr, isCurrentMonth, selectedBill, 
 
   const inMonth = bills.filter((b) => b.due_date.startsWith(prefix) && matches(b));
   const groups = [];
-  if (isCurrentMonth) {
+  if (unpaidMode) {
+    groups.push([`Still unpaid from ${MONTH_NAMES[month]}`, inMonth]);
+  } else if (isCurrentMonth) {
     // Overdue and due-soon bills from any month belong here: they need you now.
     const attention = bills.filter((b) => matches(b) && ['overdue', 'due-soon'].includes(dueState(b, todayStr)));
     const ids = new Set(attention.map((b) => b.id));
@@ -65,6 +72,7 @@ const ListView = ({ bills, year, month, todayStr, isCurrentMonth, selectedBill, 
       <div className="list-filters">
         <select value={filter.state} onChange={(e) => setField('state', e.target.value)} aria-label="Status">
           <option value="">All statuses</option>
+          <option value="unpaid">Unpaid</option>
           <option value="overdue">Overdue</option>
           <option value="due-soon">Due soon</option>
           <option value="upcoming">Upcoming</option>
@@ -111,7 +119,12 @@ const ListView = ({ bills, year, month, todayStr, isCurrentMonth, selectedBill, 
           {shownGroups.map(([title, rows]) => (
             <section key={title} className="ledger-group" aria-label={title}>
               <h2 className="ledger-group-title">{title}</h2>
-              {rows.map((bill) => <BillRow key={bill.id} bill={bill} todayStr={todayStr} selected={selectedBill?.id === bill.id} onClick={() => onBillClick(bill)} />)}
+              {rows.map((bill) => (
+                <BillRow
+                  key={bill.id} bill={bill} todayStr={todayStr} selected={selectedBill?.id === bill.id} onClick={() => onBillClick(bill)}
+                  amount={unpaidMode ? unpaidShare(bill) : undefined}
+                />
+              ))}
             </section>
           ))}
         </div>

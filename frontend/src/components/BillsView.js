@@ -107,7 +107,7 @@ export default function BillsView({ bills, selectedBill, onBillClick, onNewBill,
 
       <p className="bills-summary">
         {summary.lead.amount != null && (
-          <button className="summary-link" onClick={() => showList('')}><Money value={summary.lead.amount} /></button>
+          <button className="summary-link" onClick={() => showList('unpaid')}><Money value={summary.lead.amount} /></button>
         )}
         {summary.lead.text}
         {summary.clauses.length > 0 && ' '}
