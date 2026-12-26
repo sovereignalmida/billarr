@@ -91,4 +91,59 @@ test('undo plan: only removes plan payments; mark paid undo also accepts plan pa
   const undo = await svc.accounts.undoPlan([{ bill_id: b.id, payment_id: quick.id }]);
   assert.equal(undo.undone, 0);
   assert.equal((await dbAll(db, 'SELECT * FROM payments')).length, 1);
+
+  await svc.bills.undoMarkPaid(b.id, quick.id);
+  const plan = await svc.accounts.payPlan([{ bill_id: b.id, amount: 30 }]);
+  await svc.bills.undoMarkPaid(b.id, plan.payments[0].payment_id);
+  assert.equal((await dbAll(db, 'SELECT * FROM payments')).length, 0);
+});
+
+test('deleting a bill keeps a partial plan payment, moved like any payment you made', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-12-10');
+  const { b } = await twoBills(svc);
+  await svc.accounts.payPlan([{ bill_id: b.id, amount: 10 }]);
+  await svc.bills.delete(b.id);
+  const left = await dbAll(db, `SELECT bill_id, amount, source FROM payments`);
+  assert.deepEqual(left, [{ bill_id: null, amount: 10, source: 'plan' }]);
+});
+
+test('pay plan: paying a one-off first does not roll the cycle the plan also pays', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-12-26');
+  const cycle = await svc.bills.create({ vendor: 'Netstream', amount: 50, due_date: '2026-12-01', recurring: 'monthly' });
+  const fee = await svc.bills.create({ vendor: 'Netstream', amount: 10, due_date: '2026-12-15', recurring: 'none', account_id: cycle.account_id });
+
+  const r = await svc.accounts.payPlan([{ bill_id: fee.id, amount: 10 }, { bill_id: cycle.id, amount: 50 }]);
+  assert.equal(r.total, 60);
+  assert.deepEqual(r.payments.map((p) => [p.bill_id, p.amount]), [[fee.id, 10], [cycle.id, 50]]);
+  const bills = await svc.bills.getAll();
+  assert.equal(bills.find((b) => b.id === cycle.id).status, 'paid');
+  assert.equal(bills.find((b) => b.id === fee.id).status, 'paid');
+  // The January cycle opened because December got paid: Undo takes it back too.
+  assert.ok(r.payments[1].nextBillId);
+  assert.equal(r.payments[0].nextBillId, null);
+  const undo = await svc.accounts.undoPlan(r.payments.map((p) => ({
+    bill_id: p.bill_id, payment_id: p.payment_id, next_bill_id: p.nextBillId, next_bill_version: p.nextBillVersion,
+  })));
+  assert.deepEqual(undo, { undone: 2, kept: [] });
+  assert.deepEqual((await svc.bills.getAll()).map((b) => [b.due_date, b.status]), [['2026-12-01', 'pending'], ['2026-12-15', 'pending']]);
+});
+
+test('undo plan: a partial payment that let the cycle roll over undoes cleanly', async () => {
+  const db = await makeDb();
+  const svc = makeServices(db, '2026-12-26');
+  const cycle = await svc.bills.create({ vendor: 'Netstream', amount: 50, due_date: '2026-12-01', recurring: 'monthly' });
+  const r = await svc.accounts.payPlan([{ bill_id: cycle.id, amount: 20 }]);
+  let bills = await svc.bills.getAll();
+  const jan = bills.find((b) => b.due_date === '2027-01-01');
+  assert.ok(jan, 'the December cycle rolled into January');
+  assert.equal(jan.balance, 80);
+  assert.equal(r.payments[0].nextBillId, null);
+
+  const undo = await svc.accounts.undoPlan([{ bill_id: cycle.id, payment_id: r.payments[0].payment_id }]);
+  assert.deepEqual(undo, { undone: 1, kept: [] });
+  bills = await svc.bills.getAll();
+  assert.equal(bills.find((b) => b.id === jan.id).balance, 100);
+  assert.equal((await dbAll(db, 'SELECT * FROM payments')).length, 0);
 });

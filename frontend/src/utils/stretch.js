@@ -5,7 +5,8 @@
  * Money is handled in whole cents so a plan never shows $99.99999.
  * Bills on hold are left out: on hold means you chose not to pay it now.
  */
-import { isOpen, balanceOf } from './ledger';
+import { isOpen, balanceOf, pastDueLeft } from './ledger';
+import { dueState } from './billState';
 
 const toCents = (n) => Math.round((Number(n) || 0) * 100);
 // Exact search for the late-fee plan up to this many bills (2^16 subsets);
@@ -26,26 +27,55 @@ function monthEnd(todayStr) {
   return `${todayStr.slice(0, 7)}-${String(last).padStart(2, '0')}`;
 }
 
-/** The bills Stretch plans over: open, not on hold, overdue or due this month. */
-export function stretchCandidates(bills, todayStr) {
-  const end = monthEnd(todayStr);
-  return bills
-    .filter((b) => isOpen(b) && !b.on_hold && b.due_date <= end && toCents(balanceOf(b)) > 0)
-    .map((b) => {
-      const overdue = b.due_date < todayStr;
-      const fee = toCents(b.late_fee);
-      return {
-        bill: b,
-        cents: toCents(balanceOf(b)),
-        overdue,
-        atRisk: !!b.at_risk,
-        // A bill already past due has been charged its fee; paying it now saves none.
-        avoidableFee: overdue ? 0 : fee,
-      };
-    });
+/** Due date of the oldest cycle that rolled into `bill` (its carried debt's age). */
+function oldestRolledInto(bill, bills) {
+  const into = new Map();
+  for (const b of bills) {
+    if (b.status === 'rolled_over' && b.superseded_by != null) {
+      if (!into.has(b.superseded_by)) into.set(b.superseded_by, []);
+      into.get(b.superseded_by).push(b);
+    }
+  }
+  let oldest = null;
+  const stack = [...(into.get(bill.id) || [])];
+  for (let i = 0; stack.length && i < 1000; i++) {
+    const b = stack.pop();
+    if (!oldest || b.due_date < oldest) oldest = b.due_date;
+    stack.push(...(into.get(b.id) || []));
+  }
+  return oldest;
 }
 
-const byDue = (a, b) => (a.bill.due_date < b.bill.due_date ? -1 : a.bill.due_date > b.bill.due_date ? 1 : a.bill.id - b.bill.id);
+/**
+ * What Stretch plans over: open bills, not on hold, that are overdue or due
+ * this month. A bill due later still counts for the past-due debt it carried
+ * in (an unpaid cycle rolled into it): that part is overdue now.
+ */
+export function stretchCandidates(bills, todayStr) {
+  const end = monthEnd(todayStr);
+  const out = [];
+  for (const b of bills) {
+    if (!isOpen(b) || b.on_hold) continue;
+    const later = b.due_date > end;
+    const cents = toCents(later ? pastDueLeft(b) : balanceOf(b));
+    if (cents <= 0) continue;
+    // Past its due date, or marked overdue by hand: same rule as the rest of the app.
+    const overdue = later || dueState(b, todayStr) === 'overdue';
+    out.push({
+      bill: b,
+      cents,
+      overdue,
+      carried: later,
+      date: later ? (oldestRolledInto(b, bills) || todayStr) : b.due_date,
+      atRisk: !!b.at_risk,
+      // A bill already past due has been charged its fee; paying it now saves none.
+      avoidableFee: overdue ? 0 : toCents(b.late_fee),
+    });
+  }
+  return out;
+}
+
+const byDue = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.bill.id - b.bill.id);
 
 /**
  * Walk the bills in order and pay each one that fits. With `partial` off a
@@ -132,7 +162,7 @@ export function buildPlans(bills, amount, { partial = false, todayStr }) {
     if (!sameAs) seen.set(sig, p.key);
     return {
       ...p,
-      items: items.map((i) => ({ bill: i.bill, amount: i.pay / 100, full: i.full, overdue: i.overdue })),
+      items: items.map((i) => ({ bill: i.bill, amount: i.pay / 100, full: i.full, overdue: i.overdue, carried: i.carried, date: i.date })),
       total: spent / 100,
       left: (budget - spent) / 100,
       cleared: paidIds.size,

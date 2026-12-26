@@ -1,14 +1,20 @@
 import React, { useId, useMemo, useState } from 'react';
 import Money from './Money';
 import { buildPlans } from '../utils/stretch';
-import { stateLabel, dueState } from '../utils/billState';
+import { stateLabel, dueState, daysBetween } from '../utils/billState';
 import { apiFetch } from '../utils/apiFetch';
 import './Stretch.css';
 
 const shortDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-function whenLabel(bill, todayStr) {
+function whenLabel(item, todayStr) {
+  if (item.carried) {
+    const days = daysBetween(item.date, todayStr);
+    const age = days > 0 ? ` ${days} day${days === 1 ? '' : 's'}` : '';
+    return `Past due${age}, carried to ${shortDate(item.bill.due_date)}`;
+  }
+  const bill = item.bill;
   return dueState(bill, todayStr) === 'upcoming' ? `Due ${shortDate(bill.due_date)}` : stateLabel(bill, todayStr);
 }
 
@@ -123,8 +129,8 @@ function PlanColumn({ plan, sameAsTitle, showFees, todayStr, busy, onPay }) {
               <li key={i.bill.id}>
                 <span className="stretch-name">
                   {i.bill.vendor}
-                  <span className={`stretch-when ${dueState(i.bill, todayStr)}`}>
-                    {whenLabel(i.bill, todayStr)}{i.full ? '' : ' · part'}
+                  <span className={`stretch-when ${i.carried ? 'overdue' : dueState(i.bill, todayStr)}`}>
+                    {whenLabel(i, todayStr)}{i.full ? '' : ' · part'}
                   </span>
                 </span>
                 <Money value={i.amount} />

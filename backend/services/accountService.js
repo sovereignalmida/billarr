@@ -25,8 +25,10 @@ const OPEN_SQL = OPEN_STATUSES.map((s) => `'${s}'`).join(',');
 
 // Payments Billkeep created itself on "mark paid" or during migration. Undoing
 // "mark paid" removes these; payments the user entered explicitly are kept.
-const AUTO_PAYMENT_SOURCES = ['quick', 'plan', 'migrated'];
+const AUTO_PAYMENT_SOURCES = ['quick', 'migrated'];
 // Payments the toast's Undo may remove: "Mark paid" and Stretch's "Pay these".
+// 'plan' is not in AUTO_PAYMENT_SOURCES: a plan can pay part of a bill, so
+// deleting or un-paying a bill must move it like any payment you made.
 const UNDOABLE_SOURCES = ['quick', 'plan'];
 const MAX_PLAN_ITEMS = 100;
 
@@ -755,7 +757,7 @@ class AccountService {
    * `bill_id`). Anything left over is stored unapplied and becomes credit on
    * the next cycle. One logical payment may be stored as several split rows.
    */
-  async _applyPayment(accountId, data) {
+  async _applyPayment(accountId, data, { advance = true } = {}) {
     const account = await this.getAccount(accountId);
     if (!account) throw new HttpError(404, 'Account not found');
 
@@ -799,6 +801,7 @@ class AccountService {
     if (remaining > EPSILON) await insert(null, remaining);
 
     for (const id of touched) await this._refreshBillStatus(id);
+    if (!advance) return { id: rootId, nextBillCreated: false, nextBillId: null, nextBillVersion: null };
     const next = await this._ensureNextCycle(account.id);
     const nextBillVersion = next ? billVersion(await dbGet(this.db, 'SELECT * FROM bills WHERE id = ?', [next.id])) : null;
     return { id: rootId, nextBillCreated: !!next, nextBillId: next ? next.id : null, nextBillVersion };
@@ -1011,21 +1014,41 @@ class AccountService {
     }
 
     const paidOn = paid_on || this.today();
+    // Cycles advance only once every payment is in: paying one bill must not
+    // roll another bill of the same plan into a new cycle under it.
     const payments = [];
     let total = 0;
     for (const { bill: planned, amount: want } of checked) {
-      // An earlier payment in this plan can't move money onto this bill, but
-      // re-read it anyway so nothing lands as unapplied credit by accident.
       const bill = await this.getBill(planned.id);
-      if (!bill || !OPEN_STATUSES.includes(bill.status) || bill.balance <= EPSILON) continue;
+      if (!bill || !OPEN_STATUSES.includes(bill.status) || bill.balance <= EPSILON) {
+        throw new Error(`Plan payment to bill ${planned.id} found it settled mid-plan`); // checked above, in the lock
+      }
       const amount = round2(Math.min(want, bill.balance));
       const r = await this._applyPayment(bill.account_id, {
         amount, bill_id: bill.id, paid_on: paidOn, payment_method: bill.payment_method, source: 'plan',
-      });
-      payments.push({ bill_id: bill.id, payment_id: r.id, amount, nextBillId: r.nextBillId, nextBillVersion: r.nextBillVersion });
+      }, { advance: false });
+      payments.push({ bill_id: bill.id, account_id: bill.account_id, payment_id: r.id, amount, nextBillId: null, nextBillVersion: null });
       total = round2(total + amount);
     }
-    return { payments, total };
+
+    for (const accountId of [...new Set(payments.map((p) => p.account_id))]) {
+      const next = await this._ensureNextCycle(accountId);
+      if (!next) continue;
+      // A cycle that absorbed an unpaid bill is the rollover the cycle job
+      // would make anyway: Undo leaves it and moves the debt back onto it.
+      const { n } = await dbGet(this.db, 'SELECT COUNT(*) AS n FROM bills WHERE superseded_by = ?', [next.id]);
+      if (n) continue;
+      // Otherwise it opened because a cycle got paid: it's that payment's to undo.
+      const mine = payments.filter((p) => p.account_id === accountId);
+      let owner = mine[mine.length - 1];
+      for (const p of [...mine].reverse()) {
+        const b = await this.getBill(p.bill_id);
+        if (b && b.status === 'paid' && (b.recurring || 'none') !== 'none') { owner = p; break; }
+      }
+      owner.nextBillId = next.id;
+      owner.nextBillVersion = billVersion(await dbGet(this.db, 'SELECT * FROM bills WHERE id = ?', [next.id]));
+    }
+    return { payments: payments.map(({ account_id, ...p }) => p), total };
   }
 
   payPlan(items, opts) {

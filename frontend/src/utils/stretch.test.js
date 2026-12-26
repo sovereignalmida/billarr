@@ -19,6 +19,27 @@ test('candidates: open, not on hold, overdue or due by month end', () => {
   expect(stretchCandidates(BILLS, TODAY).map((c) => c.bill.id)).toEqual([1, 2, 3, 4]);
   // An overdue bill's fee has already been charged: paying it now avoids nothing.
   expect(stretchCandidates(BILLS, TODAY).find((c) => c.bill.id === 4).avoidableFee).toBe(0);
+  // Marked overdue by hand counts as overdue too.
+  const flagged = stretchCandidates([{ ...BILLS[1], status: 'overdue' }], TODAY)[0];
+  expect(flagged.overdue).toBe(true);
+  expect(flagged.avoidableFee).toBe(0);
+});
+
+test('debt carried into a cycle due next month is overdue now, and only that part counts', () => {
+  const bills = [
+    { id: 1, vendor: 'Netstream', amount: 50, due_date: '2026-12-01', status: 'rolled_over', superseded_by: 2 },
+    { id: 2, vendor: 'Netstream', amount: 100, balance: 100, past_due_amount: 50, past_due_remaining: 50,
+      due_date: '2027-01-01', status: 'pending', late_fee: 9 },
+    { id: 3, vendor: 'Rent', amount: 900, balance: 900, past_due_remaining: 0, due_date: '2027-01-01', status: 'pending' },
+  ];
+  const [c] = stretchCandidates(bills, TODAY);
+  expect(stretchCandidates(bills, TODAY)).toHaveLength(1);
+  expect(c.bill.id).toBe(2);
+  expect(c.cents).toBe(5000);
+  expect(c.overdue).toBe(true);
+  expect(c.carried).toBe(true);
+  expect(c.date).toBe('2026-12-01');
+  expect(c.avoidableFee).toBe(0);
 });
 
 test('four plans for $100, no partial payments', () => {

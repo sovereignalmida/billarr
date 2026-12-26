@@ -99,8 +99,12 @@ Read this before making any visual or UI change. Values here are the source of t
   and **+ Add bill** on the right), then:
   1. **The summary sentence** (Instrument Serif). Each figure in it is a link that filters the view.
   2. **The figures row:** still due, paid, month total, overdue. Plain numbers above one hairline, no cards.
-  3. **The calendar or list.** The list is grouped as Needs attention, then Later, then Paid.
-  4. **"Changed since your last visit":** price changes as before → after, new inbox items, and
+  3. **Stretch:** "I have $___" and a partial-payments toggle. Typing an amount opens four plans
+     side by side (oldest first, clear the most bills, avoid cutoffs, fewest late fees) as columns
+     split by hairlines inside one panel, not cards. Each plan's "Pay these" is a secondary button;
+     the toast's Undo takes the whole plan back. Hidden when nothing is overdue or due this month.
+  4. **The calendar or list.** The list is grouped as Needs attention, then Later, then Paid.
+  5. **"Changed since your last visit":** price changes as before → after, new inbox items, and
      bills marked paid by others. The last visit is stored per browser.
 - **Dashboard** keeps the charts: 6-month spend and spend by category. Label charts directly; legends are a fallback.
 - **One primary action per view.** Headings are left-aligned. Nothing is centered except empty states.
@@ -146,3 +150,4 @@ Read this before making any visual or UI change. Values here are the source of t
 | 2026-12-24 | Paid bills go quiet | All three proposals reached this on their own. The amount of color equals what needs attention. |
 | 2026-12-24 | A summary sentence replaces the KPI card grid on Bills | A five-second read; the figures row keeps the exact numbers. The dashboard keeps its charts. |
 | 2026-12-24 | Fonts are bundled, not loaded from Google | Self-hosted and privacy-first: no third-party requests. |
+| 2026-12-26 | Stretch sits on Bills, under the figures | A pay-what-you-can calculator belongs where you see what's due. One panel with hairline columns keeps "no card grids"; its four "Pay these" buttons are secondary, so Add bill stays the one primary action. |
