@@ -5,7 +5,7 @@
  * Money is handled in whole cents so a plan never shows $99.99999.
  * Bills on hold are left out: on hold means you chose not to pay it now.
  */
-import { isOpen, balanceOf, pastDueLeft } from './ledger';
+import { isOpen, balanceOf, pastDueLeft, outstandingCharges } from './ledger';
 import { dueState } from './billState';
 
 const toCents = (n) => Math.round((Number(n) || 0) * 100);
@@ -29,8 +29,12 @@ function monthEnd(todayStr) {
   return `${todayStr.slice(0, 7)}-${String(last).padStart(2, '0')}`;
 }
 
-/** Due date of the oldest cycle that rolled into `bill` (its carried debt's age). */
-function oldestRolledInto(bill, bills) {
+/**
+ * Due date of the oldest cycle that rolled into `bill` and still has money
+ * owing (its carried debt's age). Payments clear the oldest debt first, so a
+ * cycle they have cleared doesn't count.
+ */
+function oldestRolledInto(bill, bills, outstanding) {
   const into = new Map();
   for (const b of bills) {
     if (b.status === 'rolled_over' && b.superseded_by != null) {
@@ -42,7 +46,7 @@ function oldestRolledInto(bill, bills) {
   const stack = [...(into.get(bill.id) || [])];
   for (let i = 0; stack.length && i < 1000; i++) {
     const b = stack.pop();
-    if (!oldest || b.due_date < oldest) oldest = b.due_date;
+    if ((outstanding.get(b.id) || 0) > 0.005 && (!oldest || b.due_date < oldest)) oldest = b.due_date;
     stack.push(...(into.get(b.id) || []));
   }
   return oldest;
@@ -55,6 +59,7 @@ function oldestRolledInto(bill, bills) {
  */
 export function stretchCandidates(bills, todayStr) {
   const end = monthEnd(todayStr);
+  const outstanding = outstandingCharges(bills);
   const out = [];
   for (const b of bills) {
     if (!isOpen(b) || b.on_hold) continue;
@@ -66,7 +71,7 @@ export function stretchCandidates(bills, todayStr) {
     const overdue = later || flagged;
     // Debt carried in from an unpaid cycle is as old as that cycle, whenever this bill is due.
     const arrears = toCents(pastDueLeft(b)) > 0;
-    const date = arrears ? (oldestRolledInto(b, bills) || (later ? todayStr : b.due_date)) : b.due_date;
+    const date = arrears ? (oldestRolledInto(b, bills, outstanding) || (later ? todayStr : b.due_date)) : b.due_date;
     out.push({
       bill: b,
       cents,

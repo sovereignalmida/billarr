@@ -71,6 +71,16 @@ test('carried debt: ranks by its own age, and never ahead of bills that can be c
   expect(pays(byKey(buildPlans(bills, 10, { todayStr: TODAY })).most)).toEqual([['Water', 10, true]]);
 });
 
+test('carried debt is as old as the oldest cycle still owing, not one already paid off', () => {
+  const bills = [
+    { id: 1, vendor: 'Netstream', amount: 50, due_date: '2026-10-01', status: 'rolled_over', superseded_by: 2 },
+    { id: 2, vendor: 'Netstream', amount: 50, due_date: '2026-11-01', status: 'rolled_over', superseded_by: 3 },
+    { id: 3, vendor: 'Netstream', amount: 160, amount_paid: 90, balance: 70, past_due_amount: 100, past_due_remaining: 10,
+      due_date: '2026-12-01', status: 'partial' },
+  ];
+  expect(stretchCandidates(bills, TODAY)[0].date).toBe('2026-11-01');
+});
+
 test('a plan never pays more bills than one request allows', () => {
   const many = Array.from({ length: 105 }, (_, i) => ({
     id: i + 1, vendor: `B${i}`, amount: 1, balance: 1, due_date: '2026-12-27', status: 'pending',
