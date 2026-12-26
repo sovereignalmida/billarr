@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-26
+
+### Added
+- **Stretch**: type what you can pay today ("I have $___") on the Bills screen and see four plans side by side for the bills overdue or due this month: oldest first, clear the most bills, avoid cutoffs, and fewest late fees. Each plan shows what it pays, how many bills it clears, what's left over and the late fees it avoids. "Allow partial payments" lets the first bill that doesn't fit take the rest. On-hold bills are left out; past-due debt carried into a later bill counts
+- **Pay a plan in one step**: "Pay these" records every payment in the plan (`POST /api/stretch/pay`) and the toast's Undo reverses the whole plan (`POST /api/stretch/undo`). If the bills changed since the plan was shown, nothing is paid
+- **Late fee per account**: a flat fee charged once when a bill goes past due, set in account settings. Stretch uses it to rank bills
+
+### Database
+- Migration `017_accounts_late_fee` adds `accounts.late_fee`. Plan payments are stored with source `plan`
+
 ## [2.5.0] - 2026-12-25
 
 ### Added
@@ -247,7 +257,8 @@ makes that review a standing step for security-relevant work on this repo, not a
 
 ---
 
-[Unreleased]: https://github.com/sovereignalmida/billkeep/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/sovereignalmida/billkeep/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/sovereignalmida/billkeep/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/sovereignalmida/billkeep/compare/v2.4.1...v2.5.0
 [2.3.0]: https://github.com/sovereignalmida/billarr/compare/v2.2.3...v2.3.0
 [2.2.3]: https://github.com/sovereignalmida/billarr/compare/v2.2.2...v2.2.3
