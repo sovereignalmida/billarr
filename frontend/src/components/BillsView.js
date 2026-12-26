@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import Calendar from './Calendar';
 import ListView from './ListView';
+import Stretch from './Stretch';
 import Money from './Money';
 import { MONTH_NAMES } from '../utils/dates';
 import { todayISO } from '../utils/ledger';
@@ -27,8 +28,8 @@ function sinceLabel({ since, firstVisit }) {
 }
 
 // The Bills screen (DESIGN.md: Layout): a top bar, the summary sentence, the
-// figures row, the calendar or list, and what changed since the last visit.
-export default function BillsView({ bills, selectedBill, onBillClick, onNewBill, onOpenInbox, inboxCount, apiUrl, onAuthError, refreshKey, visitUser }) {
+// figures row, Stretch, the calendar or list, and what changed since the last visit.
+export default function BillsView({ bills, selectedBill, onBillClick, onNewBill, onOpenInbox, inboxCount, apiUrl, onAuthError, refreshKey, visitUser, onPlanPaid }) {
   const todayStr = todayISO();
   const [cursor, setCursor] = useState(() => ({ year: +todayStr.slice(0, 4), month: +todayStr.slice(5, 7) - 1 }));
   // A choice the user made wins. Otherwise phones open on the list (an agenda:
@@ -136,6 +137,8 @@ export default function BillsView({ bills, selectedBill, onBillClick, onNewBill,
           </dd>
         </div>
       </dl>
+
+      <Stretch bills={bills} todayStr={todayStr} apiUrl={apiUrl} onAuthError={onAuthError} onPaid={onPlanPaid} />
 
       {mode === 'calendar' ? (
         <Calendar

@@ -25,7 +25,10 @@ const OPEN_SQL = OPEN_STATUSES.map((s) => `'${s}'`).join(',');
 
 // Payments Billkeep created itself on "mark paid" or during migration. Undoing
 // "mark paid" removes these; payments the user entered explicitly are kept.
-const AUTO_PAYMENT_SOURCES = ['quick', 'migrated'];
+const AUTO_PAYMENT_SOURCES = ['quick', 'plan', 'migrated'];
+// Payments the toast's Undo may remove: "Mark paid" and Stretch's "Pay these".
+const UNDOABLE_SOURCES = ['quick', 'plan'];
+const MAX_PLAN_ITEMS = 100;
 
 // A cycle that a statement replaced before it came due (e.g. one Billkeep
 // opened from the expected amount): the statement's new charges stand in for
@@ -44,11 +47,19 @@ const REPLACED_BY_STATEMENT = `(CASE WHEN b.status = 'rolled_over' AND b.stateme
 // In a recurring account, one-off bills (an equipment fee, say) aren't cycles.
 const IS_CYCLE = `COALESCE(b.recurring, 'none') != 'none'`;
 
-const BILL_SELECT = `
-  SELECT b.*,
-         COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0) AS amount_paid,
-         (SELECT a.due_day FROM accounts a WHERE a.id = b.account_id) AS due_day,
-         ${REPLACED_BY_STATEMENT} AS replaced_by_statement
+const BILL_FIELDS = `
+  b.*,
+  COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id), 0) AS amount_paid,
+  (SELECT a.due_day FROM accounts a WHERE a.id = b.account_id) AS due_day,
+  ${REPLACED_BY_STATEMENT} AS replaced_by_statement`;
+const BILL_SELECT = `SELECT ${BILL_FIELDS} FROM bills b`;
+// What the app lists: also the account's at_risk flag and late fee, which
+// Stretch ranks by. Kept out of BILL_SELECT because the 013 migration runs
+// that query before those columns exist.
+const BILL_LIST_SELECT = `
+  SELECT ${BILL_FIELDS},
+         COALESCE((SELECT a.at_risk FROM accounts a WHERE a.id = b.account_id), 0) AS at_risk,
+         (SELECT a.late_fee FROM accounts a WHERE a.id = b.account_id) AS late_fee
   FROM bills b`;
 
 function decorateBill(b) {
@@ -120,6 +131,10 @@ class AccountService {
       const dd = Number(data.due_day);
       if (!Number.isInteger(dd) || dd < 1 || dd > 31) errors.push('due_day must be a whole number from 1 to 31');
     }
+    if (data.late_fee !== undefined && data.late_fee !== null && data.late_fee !== '') {
+      const lf = Number(data.late_fee);
+      if (isNaN(lf) || lf < 0) errors.push('late_fee must be a non-negative number');
+    }
     if (data.reminder_days !== undefined && data.reminder_days !== null) {
       const rd = Number(data.reminder_days);
       if (isNaN(rd) || rd < 0 || rd > 30) errors.push('reminder_days must be between 0 and 30');
@@ -138,7 +153,7 @@ class AccountService {
   }
 
   async getAllBills() {
-    const rows = await dbAll(this.db, `${BILL_SELECT} ORDER BY b.due_date ASC, b.id ASC`);
+    const rows = await dbAll(this.db, `${BILL_LIST_SELECT} ORDER BY b.due_date ASC, b.id ASC`);
     return rows.map(decorateBill);
   }
 
@@ -238,8 +253,9 @@ class AccountService {
     const { lastID } = await dbRun(
       this.db,
       `INSERT INTO accounts (name, vendor, account_info, account_ref, category, payment_method, recurring,
-                             expected_amount, billing_mode, reminder_days, auto_renew, cancellation_url, notes, due_day)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                             expected_amount, billing_mode, reminder_days, auto_renew, cancellation_url, notes, due_day,
+                             late_fee)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         name, String(data.vendor || name).trim(), data.account_info || null,
         data.account_ref || accountRefFrom(data.account_info), data.category || null,
@@ -249,6 +265,7 @@ class AccountService {
         data.cancellation_url || null, data.notes || null,
         data.due_day != null && data.due_day !== '' ? Number(data.due_day)
           : (isValidDateStr(data.due_date) ? dayOfMonth(data.due_date) : null),
+        data.late_fee === '' || data.late_fee == null ? null : round2(data.late_fee),
       ]
     );
     return this.getAccount(lastID);
@@ -263,7 +280,7 @@ class AccountService {
       const existing = await this.getAccount(id);
       if (!existing) throw new HttpError(404, 'Account not found');
       const fields = ['name', 'vendor', 'account_info', 'account_ref', 'category', 'payment_method', 'recurring',
-        'expected_amount', 'billing_mode', 'reminder_days', 'auto_renew', 'cancellation_url', 'notes', 'due_day', 'at_risk'];
+        'expected_amount', 'billing_mode', 'reminder_days', 'auto_renew', 'cancellation_url', 'notes', 'due_day', 'at_risk', 'late_fee'];
       const merged = { ...existing };
       for (const f of fields) if (data[f] !== undefined) merged[f] = data[f];
       if (data.account_info !== undefined && data.account_ref === undefined) {
@@ -274,6 +291,7 @@ class AccountService {
       merged.auto_renew = merged.auto_renew ? 1 : 0;
       merged.at_risk = merged.at_risk ? 1 : 0;
       merged.due_day = merged.due_day === '' || merged.due_day == null ? null : Number(merged.due_day);
+      merged.late_fee = merged.late_fee === '' || merged.late_fee == null ? null : round2(merged.late_fee);
       await dbRun(
         this.db,
         `UPDATE accounts SET ${fields.map((f) => `${f} = ?`).join(', ')} WHERE id = ?`,
@@ -930,7 +948,7 @@ class AccountService {
    */
   async _undoMarkPaid(billId, paymentId, nextBillId = null, nextBillVersion = null) {
     const payment = await dbGet(this.db, 'SELECT * FROM payments WHERE id = ?', [paymentId]);
-    if (!payment || payment.split_of || payment.source !== 'quick' || Number(payment.bill_id) !== Number(billId)) {
+    if (!payment || payment.split_of || !UNDOABLE_SOURCES.includes(payment.source) || Number(payment.bill_id) !== Number(billId)) {
       throw new HttpError(400, 'That payment is not a "mark paid" on this bill');
     }
     if (nextBillId) {
@@ -954,6 +972,111 @@ class AccountService {
 
   undoMarkPaid(billId, paymentId, nextBillId, nextBillVersion) {
     return this.locked(() => this._undoMarkPaid(billId, paymentId, nextBillId, nextBillVersion));
+  }
+
+  // ─── Stretch: pay a plan, undo a plan ──────────────────────────────────────
+
+  /**
+   * Stretch's "Pay these": one payment per bill, each for the amount the plan
+   * showed (the whole balance, or part of it for the plan's last bill). Every
+   * item is checked before anything is paid, so a plan built on stale figures
+   * pays nothing (409) instead of half of it.
+   */
+  async _payPlan(items, { paid_on } = {}) {
+    if (!Array.isArray(items) || items.length === 0) throw new HttpError(400, 'payments must list at least one bill');
+    if (items.length > MAX_PLAN_ITEMS) throw new HttpError(400, `A plan can pay at most ${MAX_PLAN_ITEMS} bills`);
+    if (paid_on !== undefined && !isValidDateStr(paid_on)) throw new HttpError(400, 'paid_on must be YYYY-MM-DD');
+    const seen = new Set();
+    const parsed = items.map((item) => {
+      const billId = Number(item && item.bill_id);
+      const amount = round2(item && item.amount);
+      if (!Number.isInteger(billId) || billId <= 0) throw new HttpError(400, 'Each payment needs a bill_id');
+      if (seen.has(billId)) throw new HttpError(400, 'A bill can appear only once in a plan');
+      if (!(amount > 0)) throw new HttpError(400, 'Each payment needs a positive amount');
+      seen.add(billId);
+      return { billId, amount };
+    });
+    const checked = [];
+    for (const { billId, amount } of parsed) {
+      const bill = await this.getBill(billId);
+      if (!bill) throw new HttpError(404, 'Bill not found');
+      if (!OPEN_STATUSES.includes(bill.status) || bill.balance <= EPSILON) {
+        throw new HttpError(409, `${bill.vendor} is already settled. Refresh to see new plans.`);
+      }
+      if (bill.on_hold) throw new HttpError(409, `${bill.vendor} is on hold. Refresh to see new plans.`);
+      if (amount > bill.balance + EPSILON) {
+        throw new HttpError(409, `${bill.vendor} has less left to pay than this plan shows. Refresh to see new plans.`);
+      }
+      checked.push({ bill, amount });
+    }
+
+    const paidOn = paid_on || this.today();
+    const payments = [];
+    let total = 0;
+    for (const { bill: planned, amount: want } of checked) {
+      // An earlier payment in this plan can't move money onto this bill, but
+      // re-read it anyway so nothing lands as unapplied credit by accident.
+      const bill = await this.getBill(planned.id);
+      if (!bill || !OPEN_STATUSES.includes(bill.status) || bill.balance <= EPSILON) continue;
+      const amount = round2(Math.min(want, bill.balance));
+      const r = await this._applyPayment(bill.account_id, {
+        amount, bill_id: bill.id, paid_on: paidOn, payment_method: bill.payment_method, source: 'plan',
+      });
+      payments.push({ bill_id: bill.id, payment_id: r.id, amount, nextBillId: r.nextBillId, nextBillVersion: r.nextBillVersion });
+      total = round2(total + amount);
+    }
+    return { payments, total };
+  }
+
+  payPlan(items, opts) {
+    return this.locked(() => this._payPlan(items, opts));
+  }
+
+  /**
+   * Undo a whole plan: each payment as the toast's Undo would, newest first,
+   * so a cycle one payment opened is gone before the payment before it is
+   * checked. One that can't be undone any more (its next bill changed) stays,
+   * and is reported in `kept`; the rest are still undone.
+   */
+  async _undoPlan(items) {
+    if (!Array.isArray(items) || items.length === 0) throw new HttpError(400, 'payments must list at least one payment');
+    if (items.length > MAX_PLAN_ITEMS) throw new HttpError(400, `A plan has at most ${MAX_PLAN_ITEMS} payments`);
+    const parsed = items.map((item) => {
+      const billId = Number(item && item.bill_id);
+      const paymentId = Number(item && item.payment_id);
+      const rawNext = item && item.next_bill_id;
+      const nextBillId = rawNext == null ? null : Number(rawNext);
+      if (!Number.isInteger(billId) || billId <= 0 || !Number.isInteger(paymentId) || paymentId <= 0) {
+        throw new HttpError(400, 'Each payment needs a bill_id and a payment_id');
+      }
+      if (nextBillId !== null && (!Number.isInteger(nextBillId) || nextBillId <= 0)) {
+        throw new HttpError(400, 'next_bill_id must be a bill id');
+      }
+      const v = item.next_bill_version;
+      const nextBillVersion = typeof v === 'string' && /^[0-9a-f]{32}$/.test(v) ? v : null;
+      return { billId, paymentId, nextBillId, nextBillVersion };
+    });
+    let undone = 0;
+    const kept = [];
+    for (const p of [...parsed].reverse()) {
+      const payment = await dbGet(this.db, 'SELECT source FROM payments WHERE id = ?', [p.paymentId]);
+      if (!payment || payment.source !== 'plan') {
+        kept.push({ bill_id: p.billId, payment_id: p.paymentId, reason: 'That payment is not part of a plan' });
+        continue;
+      }
+      try {
+        await this._undoMarkPaid(p.billId, p.paymentId, p.nextBillId, p.nextBillVersion);
+        undone++;
+      } catch (err) {
+        if (!(err instanceof HttpError)) throw err;
+        kept.push({ bill_id: p.billId, payment_id: p.paymentId, reason: err.message });
+      }
+    }
+    return { undone, kept };
+  }
+
+  undoPlan(items) {
+    return this.locked(() => this._undoPlan(items));
   }
 
   /** Undo "mark paid": remove the payments Billkeep created for this bill. */

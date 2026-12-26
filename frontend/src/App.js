@@ -191,6 +191,35 @@ function App() {
   };
 
 
+  // Stretch's "Pay these": one toast for the whole plan, and its Undo takes
+  // back every payment it can (a payment whose next bill was edited stays).
+  const handlePlanPaid = (plan, result) => {
+    const payments = result?.payments || [];
+    handleLedgerChanged();
+    setToast({
+      key: Date.now(),
+      message: `Paid ${payments.length} bill${payments.length === 1 ? '' : 's'}, ${fmt(result?.total || 0)}.`,
+      onAction: payments.length ? async () => {
+        setToast(null);
+        try {
+          const undo = await apiFetch(`${API_URL}/api/stretch/undo`, {
+            method: 'POST',
+            body: JSON.stringify({ payments: payments.map((p) => ({
+              bill_id: p.bill_id, payment_id: p.payment_id, next_bill_id: p.nextBillId ?? null, next_bill_version: p.nextBillVersion ?? null,
+            })) }),
+          });
+          handleLedgerChanged();
+          if (undo.kept?.length) {
+            showError(`Undid ${undo.undone} of ${payments.length} payments. ${undo.kept.length === 1 ? 'One stays' : `${undo.kept.length} stay`}: ${undo.kept[0].reason}`);
+          }
+        } catch (err) {
+          if (err.status === 401) handleAuthError();
+          else showError(`Couldn't undo: ${err.message}`);
+        }
+      } : null,
+    });
+  };
+
   // Loading auth status
   if (!authStatus) return null;
 
@@ -255,6 +284,7 @@ function App() {
               onAuthError={handleAuthError}
               refreshKey={refreshKey}
               visitUser={authStatus.mode === 'jwt' ? (currentUser ? `user-${currentUser.id}` : null) : 'default'}
+              onPlanPaid={handlePlanPaid}
             />
           )}
         </main>

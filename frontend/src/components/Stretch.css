@@ -1,0 +1,212 @@
+/* ── Stretch: "I have $___" and four plans side by side ──
+   One panel, columns split by hairlines (DESIGN.md: no card grids). */
+.stretch {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.stretch-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 10px 14px;
+}
+
+.stretch-bar h2 {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.stretch-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.stretch-input {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.stretch-input > span {
+  position: absolute;
+  left: 9px;
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.stretch-input input {
+  width: 8.5rem;
+  padding-left: 20px;
+  font-variant-numeric: tabular-nums lining-nums;
+  text-align: right;
+}
+
+.stretch-partial {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.stretch-hint {
+  padding: 0 14px 12px;
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
+}
+
+.stretch-hint.small {
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+.stretch-error {
+  margin: 0 14px 10px;
+  font-size: 0.8125rem;
+  color: var(--color-overdue-text);
+}
+
+.stretch-plans {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--color-border);
+}
+
+.stretch-plans.count-1 {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 420px;
+}
+
+.stretch-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.stretch-plan + .stretch-plan {
+  border-left: 1px solid var(--color-border);
+}
+
+.stretch-plan h3 {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.stretch-blurb,
+.stretch-same {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.stretch-same {
+  margin-top: 4px;
+}
+
+.stretch-plan ul {
+  list-style: none;
+  margin-top: 4px;
+}
+
+.stretch-plan li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.8125rem;
+  color: var(--color-text);
+}
+
+.stretch-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.stretch-when {
+  font-size: 0.6875rem;
+  color: var(--color-text-muted);
+}
+
+.stretch-when.overdue {
+  color: var(--color-overdue-text);
+}
+
+.stretch-when.due-soon {
+  color: var(--color-pending-text);
+}
+
+.stretch-totals {
+  display: grid;
+  gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.75rem;
+}
+
+.stretch-totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.stretch-totals dt {
+  color: var(--color-text-muted);
+}
+
+.stretch-totals dd {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.stretch-plan .btn-secondary {
+  margin-top: auto;
+  align-self: flex-start;
+}
+
+.stretch-plan .stretch-totals + .btn-secondary {
+  margin-top: 8px;
+}
+
+@media (max-width: 1000px) {
+  .stretch-plans {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stretch-plan:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .stretch-plan:nth-child(n + 3) {
+    border-top: 1px solid var(--color-border);
+  }
+}
+
+@media (max-width: 640px) {
+  .stretch-plans {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stretch-plan + .stretch-plan {
+    border-left: 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .stretch-plan .btn-secondary {
+    min-height: 44px;
+    align-self: stretch;
+  }
+}
