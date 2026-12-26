@@ -40,6 +40,26 @@ test('debt carried into a cycle due next month is overdue now, and only that par
   expect(c.carried).toBe(true);
   expect(c.date).toBe('2026-12-01');
   expect(c.avoidableFee).toBe(0);
+
+  // Paying the carried part covers it, but the bill isn't cleared.
+  const r = buildPlans(bills, 50, { todayStr: TODAY });
+  expect(r.coversAll).toBe(true);
+  expect(r.plans[0].items[0]).toMatchObject({ amount: 50, full: true, carried: true });
+  expect(r.plans[0].cleared).toBe(0);
+
+  // Marked overdue by hand counts in full, even when due next month.
+  const flagged = stretchCandidates([{ ...bills[2], status: 'overdue' }], TODAY);
+  expect(flagged.map((x) => [x.cents, x.overdue, x.carried])).toEqual([[90000, true, false]]);
+});
+
+test('a plan never pays more bills than one request allows', () => {
+  const many = Array.from({ length: 105 }, (_, i) => ({
+    id: i + 1, vendor: `B${i}`, amount: 1, balance: 1, due_date: '2026-12-27', status: 'pending',
+  }));
+  const r = buildPlans(many, 500, { todayStr: TODAY });
+  expect(r.coversAll).toBe(false);
+  for (const p of r.plans) expect(p.items.length).toBeLessThanOrEqual(100);
+  expect(r.plans[0].total).toBe(100);
 });
 
 test('four plans for $100, no partial payments', () => {

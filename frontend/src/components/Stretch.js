@@ -54,7 +54,7 @@ export default function Stretch({ bills, todayStr, apiUrl, onAuthError, onPaid }
   };
 
   // When the money covers everything, one plan is the whole answer.
-  const plans = result.coversAll ? [{ ...result.plans[0], title: 'Pay everything', blurb: 'This covers every bill below.' }] : result.plans;
+  const plans = result.coversAll ? [{ ...result.plans[0], title: 'Pay everything', blurb: 'Covers everything overdue or due this month.' }] : result.plans;
 
   return (
     <section className="stretch" aria-labelledby={`${uid}-title`}>

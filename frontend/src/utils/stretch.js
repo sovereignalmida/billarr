@@ -12,6 +12,8 @@ const toCents = (n) => Math.round((Number(n) || 0) * 100);
 // Exact search for the late-fee plan up to this many bills (2^16 subsets);
 // beyond it a greedy pass is close enough.
 const EXACT_LIMIT = 16;
+// The most bills one "Pay these" can pay (the API's MAX_PLAN_ITEMS).
+export const MAX_PLAN_ITEMS = 100;
 
 export const PLANS = [
   { key: 'oldest', title: 'Oldest first', blurb: 'Pays bills in due-date order.' },
@@ -56,11 +58,12 @@ export function stretchCandidates(bills, todayStr) {
   const out = [];
   for (const b of bills) {
     if (!isOpen(b) || b.on_hold) continue;
-    const later = b.due_date > end;
+    // Past its due date, or marked overdue by hand: same rule as the rest of the app.
+    const flagged = dueState(b, todayStr) === 'overdue';
+    const later = b.due_date > end && !flagged;
     const cents = toCents(later ? pastDueLeft(b) : balanceOf(b));
     if (cents <= 0) continue;
-    // Past its due date, or marked overdue by hand: same rule as the rest of the app.
-    const overdue = later || dueState(b, todayStr) === 'overdue';
+    const overdue = later || flagged;
     out.push({
       bill: b,
       cents,
@@ -154,9 +157,10 @@ export function buildPlans(bills, amount, { partial = false, todayStr }) {
   const owed = candidates.reduce((s, c) => s + c.cents, 0);
   const seen = new Map();
   const plans = PLANS.map((p) => {
-    const items = planItems(p.key, candidates, budget, partial);
+    const items = planItems(p.key, candidates, budget, partial).slice(0, MAX_PLAN_ITEMS);
     const spent = items.reduce((s, i) => s + i.pay, 0);
-    const paidIds = new Set(items.filter((i) => i.full).map((i) => i.bill.id));
+    // Paying the past-due part a bill carried clears that debt, not the bill.
+    const paidIds = new Set(items.filter((i) => i.full && !i.carried).map((i) => i.bill.id));
     const sig = signature(items);
     const sameAs = seen.get(sig) || null;
     if (!sameAs) seen.set(sig, p.key);
@@ -175,7 +179,7 @@ export function buildPlans(bills, amount, { partial = false, todayStr }) {
     plans,
     count: candidates.length,
     owed: owed / 100,
-    coversAll: candidates.length > 0 && budget >= owed,
+    coversAll: candidates.length > 0 && candidates.length <= MAX_PLAN_ITEMS && budget >= owed,
     anyFees: candidates.some((c) => c.avoidableFee > 0),
   };
 }
