@@ -450,6 +450,24 @@ app.post('/api/accounts/:id/payments', async (req, res) => {
   }
 });
 
+// Stretch: pay the bills of one plan at once, and the toast's Undo for it.
+app.post('/api/stretch/pay', async (req, res) => {
+  try {
+    const { payments, paid_on } = req.body || {};
+    res.json({ message: 'Plan paid', ...(await accountService.payPlan(payments, { paid_on })) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/api/stretch/undo', async (req, res) => {
+  try {
+    res.json({ message: 'Plan undone', ...(await accountService.undoPlan((req.body || {}).payments)) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
 app.delete('/api/payments/:id', async (req, res) => {
   try {
     res.json({ message: 'Payment deleted', ...(await accountService.deletePayment(req.params.id)) });

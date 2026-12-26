@@ -153,6 +153,7 @@ export function AccountSettingsForm({ account, onSubmit, onCancel, busy, isNew =
     billing_mode: account?.billing_mode || 'fixed',
     expected_amount: account?.expected_amount ?? '',
     reminder_days: account?.reminder_days ?? 3,
+    late_fee: account?.late_fee ?? '',
     notes: account?.notes || '',
     first_due_date: '',
   });
@@ -165,6 +166,7 @@ export function AccountSettingsForm({ account, onSubmit, onCancel, busy, isNew =
       vendor: form.vendor || form.name,
       expected_amount: toNumberOrNull(form.expected_amount),
       reminder_days: Number(form.reminder_days),
+      late_fee: toNumberOrNull(form.late_fee),
     });
   };
 
@@ -216,6 +218,14 @@ export function AccountSettingsForm({ account, onSubmit, onCancel, busy, isNew =
           <label htmlFor={`${uid}-f16`}>Reminder (days before)</label>
           <input id={`${uid}-f16`} type="number" min="0" max="30" value={form.reminder_days} onChange={set('reminder_days')} />
         </div>
+      </div>
+      <div className="form-row">
+        <div className="form-group">
+          <label htmlFor={`${uid}-f19`}>Late fee</label>
+          <input id={`${uid}-f19`} type="number" step="0.01" min="0" value={form.late_fee} onChange={set('late_fee')} placeholder="None" />
+          <small>Charged once if a bill goes past due. Stretch uses it to rank bills.</small>
+        </div>
+        <div className="form-group" />
       </div>
       {isNew && form.billing_mode === 'fixed' && (
         <div className="form-row">

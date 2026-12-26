@@ -271,6 +271,11 @@ const MIGRATIONS = [
       `INSERT OR IGNORE INTO ingest_settings (id) VALUES (1)`,
       `ALTER TABLE accounts ADD COLUMN at_risk INTEGER NOT NULL DEFAULT 0`,
     ]
+  },
+  {
+    // Stretch: a flat fee the vendor charges once when a bill goes past due unpaid.
+    name: '017_accounts_late_fee',
+    sql: [`ALTER TABLE accounts ADD COLUMN late_fee REAL`],
   }
 ];
 
