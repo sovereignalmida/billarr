@@ -52,6 +52,25 @@ test('debt carried into a cycle due next month is overdue now, and only that par
   expect(flagged.map((x) => [x.cents, x.overdue, x.carried])).toEqual([[90000, true, false]]);
 });
 
+test('carried debt: ranks by its own age, and never ahead of bills that can be cleared', () => {
+  const bills = [
+    { id: 1, vendor: 'Netstream', amount: 40, due_date: '2026-11-28', status: 'rolled_over', superseded_by: 2 },
+    { id: 2, vendor: 'Netstream', amount: 90, balance: 90, past_due_amount: 40, past_due_remaining: 40,
+      due_date: '2026-12-28', status: 'pending' },
+    { id: 3, vendor: 'Gym', amount: 30, balance: 30, due_date: '2026-12-20', status: 'overdue' },
+    { id: 4, vendor: 'Power', amount: 5, due_date: '2026-12-01', status: 'rolled_over', superseded_by: 5 },
+    { id: 5, vendor: 'Power', amount: 105, balance: 105, past_due_amount: 5, past_due_remaining: 5,
+      due_date: '2027-01-01', status: 'pending' },
+    { id: 6, vendor: 'Water', amount: 10, balance: 10, due_date: '2026-12-29', status: 'pending' },
+  ];
+  const p = byKey(buildPlans(bills, 200, { todayStr: TODAY }));
+  // November's debt sits in the Dec 28 bill, so it comes before Gym (Dec 20).
+  expect(p.oldest.items.map((i) => i.bill.vendor)).toEqual(['Netstream', 'Power', 'Gym', 'Water']);
+  expect(p.cutoffs.items.slice(0, 3).map((i) => i.bill.vendor)).toEqual(['Netstream', 'Power', 'Gym']);
+  // With $10, clear Water rather than pay Power's $5 of carried debt.
+  expect(pays(byKey(buildPlans(bills, 10, { todayStr: TODAY })).most)).toEqual([['Water', 10, true]]);
+});
+
 test('a plan never pays more bills than one request allows', () => {
   const many = Array.from({ length: 105 }, (_, i) => ({
     id: i + 1, vendor: `B${i}`, amount: 1, balance: 1, due_date: '2026-12-27', status: 'pending',

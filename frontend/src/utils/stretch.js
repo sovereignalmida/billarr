@@ -64,12 +64,17 @@ export function stretchCandidates(bills, todayStr) {
     const cents = toCents(later ? pastDueLeft(b) : balanceOf(b));
     if (cents <= 0) continue;
     const overdue = later || flagged;
+    // Debt carried in from an unpaid cycle is as old as that cycle, whenever this bill is due.
+    const arrears = toCents(pastDueLeft(b)) > 0;
+    const date = arrears ? (oldestRolledInto(b, bills) || (later ? todayStr : b.due_date)) : b.due_date;
     out.push({
       bill: b,
       cents,
       overdue,
+      // For "Avoid cutoffs": anything with past-due money on it, carried debt included.
+      late: overdue || (arrears && date < todayStr),
       carried: later,
-      date: later ? (oldestRolledInto(b, bills) || todayStr) : b.due_date,
+      date,
       atRisk: !!b.at_risk,
       // A bill already past due has been charged its fee; paying it now saves none.
       avoidableFee: overdue ? 0 : toCents(b.late_fee),
@@ -126,9 +131,10 @@ function bestFeeSet(feeBills, budget) {
 function order(key, candidates) {
   const list = [...candidates];
   if (key === 'oldest') return list.sort(byDue);
-  if (key === 'most') return list.sort((a, b) => a.cents - b.cents || byDue(a, b));
+  // Carried debt alone never clears a bill, so it comes after every bill that can be cleared.
+  if (key === 'most') return list.sort((a, b) => Number(a.carried) - Number(b.carried) || a.cents - b.cents || byDue(a, b));
   if (key === 'cutoffs') {
-    return list.sort((a, b) => Number(b.atRisk) - Number(a.atRisk) || Number(b.overdue) - Number(a.overdue) || byDue(a, b));
+    return list.sort((a, b) => Number(b.atRisk) - Number(a.atRisk) || Number(b.late) - Number(a.late) || byDue(a, b));
   }
   throw new Error(`unknown plan ${key}`);
 }
